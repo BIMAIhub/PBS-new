@@ -18,7 +18,7 @@ test('Titan DNS uses its own selectors without requiring Microsoft selectors or 
   assert.equal((await mailDomainReport('example.invalid',dns,'microsoft')).dkim.status,'missing');
   const onlyMicrosoft=await mailDomainReport('example.invalid',{...dns,cname:async n=>n.startsWith('selector')?['tenant.example.invalid']:missing()},'titan');assert.equal(onlyMicrosoft.dkim.status,'missing');assert.match(onlyMicrosoft.dkim.note,/Microsoft selector records are not required/);
   const unavailable=()=>Promise.reject(Object.assign(new Error('DNS timed out'),{code:'ETIMEOUT'}));
-  assert.equal((await mailDomainReport('example.invalid',{...dns,cname:unavailable},'titan')).dkim.status,'unavailable');
+  const failedDns=await mailDomainReport('example.invalid',{...dns,cname:unavailable},'titan');assert.equal(failedDns.dkim.status,'unavailable');assert.match(failedDns.dkim.note,/does not mean the records are missing/);
   assert.equal((await mailDomainReport('example.invalid',{...dns,mx:async()=>[{exchange:'smtp.secureserver.net',priority:0}]},'titan')).mx.status,'review');
 });
 
