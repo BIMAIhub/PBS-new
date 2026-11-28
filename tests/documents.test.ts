@@ -68,6 +68,24 @@ test('certificate typography and physical size are identical on phone and deskto
   }finally{if(previous)runtime.window=previous;else delete runtime.window;}
 });
 
+test('certificate name area has clean blue paper while its gold underline and grid remain visible',async()=>{
+  const pdf=await buildCertificatePdf({...pdfCertificate,studentName:'QA'},defaultBranding);
+  const {createCanvas}=await import('@napi-rs/canvas'),{getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const task=getDocument({data:new Uint8Array(pdf.output('arraybuffer')),useSystemFonts:false});
+  try {
+    const document=await task.promise,page=await document.getPage(1);
+    const viewport=page.getViewport({scale:2048/page.getViewport({scale:1}).width});
+    const canvas=createCanvas(Math.ceil(viewport.width),Math.ceil(viewport.height));
+    await page.render({canvas:canvas as unknown as HTMLCanvasElement,viewport}).promise;
+    const context=canvas.getContext('2d'),paper=context.getImageData(1003,535,16,9).data;
+    for(let i=0;i<paper.length;i+=4)assert.ok(paper[i]>200&&paper[i+1]>220&&paper[i+2]>235,'the artwork must not leave a dark mark below student names');
+    const gold=context.getImageData(1010,553,1,1).data;
+    assert.ok(gold[0]>230&&gold[1]>130&&gold[1]<210&&gold[2]<80,'retain the gold name underline');
+    const grid=context.getImageData(1023,539,1,1).data,beside=context.getImageData(1010,539,1,1).data;
+    assert.ok(grid[0]<beside[0]-3&&grid[1]<beside[1]-3,'retain the adjacent blueprint grid line');
+  } finally{await task.destroy();}
+});
+
 test('historical credentials describe verified training without inventing an assessment and retain original references',async()=>{
   const pdf=await buildCertificatePdf({...pdfCertificate,studentName:'An extended recipient name with multiple family names for historical institution credential review',
     courseTitle:'Professional Building Information Modelling, Revit Mechanical Electrical Plumbing Coordination and Advanced Project Documentation',

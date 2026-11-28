@@ -5,7 +5,7 @@ import type { CertificateRecord } from './academy-types.js';
 import type { Branding } from './branding-types.js';
 import type { DocumentStamp } from './document-types.js';
 
-export const certificateLayoutVersion = 'pbs-light-blueprint-4x3-two-signatures-v2';
+export const certificateLayoutVersion = 'pbs-light-blueprint-4x3-two-signatures-v3';
 export const defaultCertificateDuration = '6 months of training';
 // The supplied 2048 × 1536 artwork is 4:3. Its PDF paper is deliberately not A4.
 export const certificatePage = {width:280,height:210,aspectRatio:4/3};
@@ -33,6 +33,14 @@ export async function buildCertificatePdf(record:CertificateRecord,brand:Brandin
   const pdf=new jsPDF({orientation:'landscape',format:[certificatePage.width,certificatePage.height],unit:'mm',compress:true,putOnlyUsedFonts:true});
   await installPdfFonts(pdf,assets.fonts);
   pdf.addImage(assets.background||await backgroundArtwork(),'JPEG',0,0,certificatePage.width,certificatePage.height);
+  // Remove the small ink remnant baked into the reference art above the name rule.
+  // Match the surrounding blue paper before drawing names, including their descenders.
+  // The narrow patch stops before the vertical grid line and the gold underline.
+  for(let row=0;row<18;row++) {
+    const blend=row/17;
+    pdf.setFillColor(219-blend,238-3*blend,252-7*blend);
+    pdf.rect(unit(998),unit(531+row),unit(24),unit(1.05),'F');
+  }
   const t=record.template,ink='#15364D',muted='#536D81';
   const clean=(value:string)=>value.replace(/₹/g,'INR ');
   function block(value:string,x:number,y:number,width:number,height:number,pixels:number,bold=false,color=ink) {
