@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowRight, ArrowUpRight, BookOpen, GraduationCap, Layers, ShieldCheck } from 'lucide-react';
 import { PortalBrand } from '../components/student-dashboard/PortalUI';
 import { DialogForm, FormError, Input, PasswordInput, value } from './ui';
-import { messageFrom, send } from './api';
+import { api, messageFrom, send } from './api';
 import type { Account, EnrollmentStatus, Role } from './types';
 import { useBranding } from './Branding';
 
@@ -13,6 +13,14 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: Account) => void 
   const [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState<'lookup' | null>(null);
   const [status, setStatus] = useState<EnrollmentStatus>();
+  const [pendingEmail, setPendingEmail] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    api<{ pending: boolean; email?: string }>('/auth/otp/status', { signal: controller.signal })
+      .then(result => { if (result.pending) setPendingEmail(result.email || 'your registered email'); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
   const student = role === 'student';
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
@@ -22,15 +30,47 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: Account) => void 
     setError('');
     const form = new FormData(event.currentTarget);
     try {
-      const result = await send<{ account: Account }>('/auth/login', {
+      const result = await send<{ otpRequired: boolean; email: string }>('/auth/login', {
         identifier: value(form, 'identifier'), password: String(form.get('password') || ''), role, remember: form.has('remember'),
       });
-      onSignedIn(result.account);
+      if (result.otpRequired) setPendingEmail(result.email);
     } catch (problem) {
       setError(messageFrom(problem));
     } finally {
       setBusy(false);
     }
+  }
+
+  async function verifyOtp(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const form = new FormData(event.currentTarget);
+      const result = await send<{ account: Account }>('/auth/otp/verify', { code: value(form, 'code') });
+      onSignedIn(result.account);
+    } catch (problem) {
+      setError(messageFrom(problem));
+    } finally { setBusy(false); }
+  }
+
+  async function resendOtp() {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await send('/auth/otp/resend');
+    } catch (problem) { setError(messageFrom(problem)); }
+    finally { setBusy(false); }
+  }
+
+  async function cancelOtp() {
+    if (busy) return;
+    setBusy(true);
+    try { await send('/auth/otp/cancel'); setPendingEmail(''); setError(''); }
+    catch (problem) { setError(messageFrom(problem)); }
+    finally { setBusy(false); }
   }
 
   return <div className="pbs-login">
@@ -56,6 +96,19 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: Account) => void 
           <h1>{student ? 'Student sign-in' : 'Admin sign-in'}</h1>
           <p>{student ? 'Access your courses, live sessions and BIM projects.' : 'Manage courses, students, payments and learning records.'}</p>
         </div>
+        {pendingEmail ? <form className="pbs-login-form" onSubmit={verifyOtp}>
+          <p className="pbs-muted" role="status">Enter the six-digit code sent to <strong>{pendingEmail}</strong>. It expires in five minutes.</p>
+          <FormError error={error} />
+          <Input label="Email verification code" name="code" type="text" inputMode="numeric" pattern="[0-9]{6}"
+            autoComplete="one-time-code" minLength={6} maxLength={6} required autoFocus />
+          <button className="pbs-button pbs-button-primary pbs-login-submit" type="submit" disabled={busy}>
+            {busy ? 'Verifying…' : 'Verify and sign in'} <ShieldCheck />
+          </button>
+          <div className="pbs-actions">
+            <button className="pbs-text-button" type="button" disabled={busy} onClick={() => void resendOtp()}>Resend code</button>
+            <button className="pbs-text-button" type="button" disabled={busy} onClick={() => void cancelOtp()}>Back to sign-in</button>
+          </div>
+        </form> : <>
         <div className="pbs-role-control" role="group" aria-label="Account type">
           <button type="button" disabled={busy} aria-pressed={student} onClick={() => { setRole('student'); setError(''); }}><GraduationCap /> Student</button>
           <button type="button" disabled={busy} aria-pressed={!student} onClick={() => { setRole('admin'); setError(''); }}><ShieldCheck /> Administrator</button>
@@ -70,6 +123,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: Account) => void 
             {busy ? 'Signing in…' : 'Sign in'} <ArrowRight />
           </button>
         </form>
+        </>}
         <div className="pbs-login-admissions"><span>New to {brand.shortName}?</span>
           <a className="pbs-text-button" href="/explore">Explore courses</a>
         </div>

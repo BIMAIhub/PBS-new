@@ -1,9 +1,10 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import type { Account, Role } from '../src/live/types.js';
 import { type Database, type WritableDatabase, transaction } from './database.js';
 import { RequestError, badRequest, field, limitAttempts, route } from './http.js';
 import { hashPassword, validPassword, verifyPassword } from './passwords.js';
+import { sendLoginCode, type OtpSender } from './otp-mail.js';
 
 type AccountRow = Omit<Account, 'mustChangePassword'> & { mustChangePassword: number; passwordHash: string };
 export const accountFields = `id, role, name, email, phone, roll_number AS rollNumber,
@@ -11,8 +12,32 @@ export const accountFields = `id, role, name, email, phone, roll_number AS rollN
   COALESCE((SELECT status FROM account_controls WHERE account_id = accounts.id), 'active') AS accountStatus,
   COALESCE((SELECT reason FROM account_controls WHERE account_id = accounts.id), '') AS accountReason`;
 const cookieName = 'pbs_session';
+const pendingCookie = 'pbs_pending_login';
+const otpLifetime = 5 * 60_000;
+const resendDelay = 45_000;
 const hour = 60 * 60 * 1000;
 const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
+
+
+function pendingToken(req: Request) {
+  const value = req.headers.cookie?.split(/;\\s*/).find(cookie => cookie.startsWith(`${pendingCookie}=`))?.slice(pendingCookie.length + 1);
+  return value && /^[\\w-]{43}$/.test(value) ? value : '';
+}
+const codeDigest = (token: string, code: string) => createHash('sha256').update(`pbs-login-otp:${token}:${code}`).digest('hex');
+const maskedEmail = (email: string) => {
+  const [user, domain] = email.split('@');
+  return `${user.slice(0, 2)}***@${domain}`;
+};
+type ChallengeRow = {
+  token_hash: string; account_id: string; code_hash: string; password_hash: string; email: string;
+  expires_at: number; attempts: number; resends: number; sent_at: number; remember: number;
+};
+const pendingChallenge = async (db: Database, req: Request) => {
+  const token = pendingToken(req);
+  if (!token) return null;
+  const row = await db.prepare('SELECT * FROM otp_login_challenges WHERE token_hash = ?').get(tokenHash(token));
+  return row ? { token, row: row as unknown as ChallengeRow } : null;
+};
 
 export function publicAccount(row: AccountRow): Account {
   const { passwordHash: _passwordHash, ...account } = row;
@@ -75,7 +100,7 @@ export async function renewAccountSession(db: Database, req: Request, res: Respo
   await startSession(db, req, res, accountId, false);
 }
 
-export function mountAuth(app: Express, db: WritableDatabase, hosted: boolean) {
+export function mountAuth(app: Express, db: WritableDatabase, hosted: boolean, otpSender: OtpSender = sendLoginCode) {
   app.get('/api/session', route(async (req, res) => {
     const account = await sessionAccount(db, req);
     res.json({ account: account ? publicAccount(account) : null });
@@ -91,7 +116,12 @@ export function mountAuth(app: Express, db: WritableDatabase, hosted: boolean) {
       .get(role, identifier, identifier, identifier) as unknown as AccountRow | undefined;
     const matches = await verifyPassword(password, account?.passwordHash ?? '');
     if (!account || !matches) throw new RequestError(401, 'Check your email or student ID and password.');
-    const signedIn = await transaction(db, async tx => {
+    // Password verification is not authorization. No authenticated session is
+    // issued until the owner of the account proves access to its email inbox.
+    const token = randomBytes(32).toString('base64url');
+    const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
+    const issuedAt = Date.now();
+    await transaction(db, async tx => {
       const latest = await findAccount(tx, account.id);
       if (!latest || latest.passwordHash !== account.passwordHash || latest.email !== account.email || latest.rollNumber !== account.rollNumber) {
         throw new RequestError(401, 'Check your email or student ID and password.');
@@ -100,15 +130,119 @@ export function mountAuth(app: Express, db: WritableDatabase, hosted: boolean) {
       if (latest.role === 'student' && await tx.prepare("SELECT 1 FROM student_admissions WHERE account_id = ? AND approved_at = ''").get(latest.id)) {
         throw new RequestError(403, 'Your application is awaiting PBS approval. Your sign-in details will be issued after approval.');
       }
-      await startSession(tx, req, res, latest.id, req.body.remember === true);
-      return publicAccount(latest);
+      const previous = await tx.prepare('SELECT sent_at AS sentAt FROM otp_login_challenges WHERE account_id = ? AND expires_at > ?')
+        .get(latest.id, issuedAt);
+      if (previous && Number(previous.sentAt) + resendDelay > issuedAt) {
+        throw new RequestError(429, 'A verification code was recently sent. Try again shortly.');
+      }
+      await tx.prepare('DELETE FROM otp_login_challenges WHERE account_id = ? OR expires_at <= ?').run(latest.id, issuedAt);
+      await tx.prepare(`INSERT INTO otp_login_challenges
+        (token_hash,account_id,code_hash,password_hash,email,expires_at,attempts,resends,sent_at,remember)
+        VALUES (?,?,?,?,?,?,0,0,?,?)`).run(
+        tokenHash(token), latest.id, codeDigest(token, code), latest.passwordHash, latest.email,
+        issuedAt + otpLifetime, issuedAt, Number(req.body.remember === true));
     });
-    res.json({ account: signedIn });
+    try {
+      await otpSender(db, account.email, code);
+    } catch {
+      await db.prepare('DELETE FROM otp_login_challenges WHERE token_hash = ?').run(tokenHash(token));
+      throw new RequestError(503, 'PBS could not send your verification email. Contact PBS support.');
+    }
+    await db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(requestToken(req));
+    res.clearCookie(cookieName, cookieSettings(req));
+    res.cookie(pendingCookie, token, { ...cookieSettings(req), maxAge: otpLifetime });
+    res.status(202).json({ otpRequired: true, email: maskedEmail(account.email) });
+  }));
+
+
+  app.get('/api/auth/otp/status', route(async (req, res) => {
+    const challenge = await pendingChallenge(db, req);
+    if (!challenge || challenge.row.expires_at <= Date.now() || challenge.row.attempts >= 5) {
+      res.json({ pending: false }); return;
+    }
+    res.json({ pending: true, email: maskedEmail(challenge.row.email) });
+  }));
+
+  app.post('/api/auth/otp/verify', limitAttempts(20, hosted ? db : undefined), route(async (req, res) => {
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+    if (!/^\\d{6}$/.test(code)) throw badRequest('Enter the six-digit email verification code.');
+    const token = pendingToken(req);
+    if (!token) throw new RequestError(401, 'Start sign-in again to receive a new code.');
+    const result = await transaction(db, async tx => {
+      const row = await tx.prepare('SELECT * FROM otp_login_challenges WHERE token_hash = ?')
+        .get(tokenHash(token)) as unknown as ChallengeRow | undefined;
+      if (!row || row.expires_at <= Date.now() || row.attempts >= 5) {
+        await tx.prepare('DELETE FROM otp_login_challenges WHERE token_hash = ?').run(tokenHash(token));
+        return { state: 'expired' as const };
+      }
+      const expected = Buffer.from(row.code_hash, 'hex');
+      const actual = Buffer.from(codeDigest(token, code), 'hex');
+      if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+        await tx.prepare('UPDATE otp_login_challenges SET attempts = attempts + 1 WHERE token_hash = ?').run(tokenHash(token));
+        if (row.attempts + 1 >= 5) await tx.prepare('DELETE FROM otp_login_challenges WHERE token_hash = ?').run(tokenHash(token));
+        return { state: 'invalid' as const };
+      }
+      const account = await findAccount(tx, row.account_id);
+      if (!account || account.accountStatus !== 'active' || account.passwordHash !== row.password_hash || account.email !== row.email ||
+        account.role === 'student' && await tx.prepare("SELECT 1 FROM student_admissions WHERE account_id = ? AND approved_at = ''").get(account.id)) {
+        await tx.prepare('DELETE FROM otp_login_challenges WHERE token_hash = ?').run(tokenHash(token));
+        return { state: 'expired' as const };
+      }
+      await tx.prepare('DELETE FROM otp_login_challenges WHERE token_hash = ?').run(tokenHash(token));
+      await startSession(tx, req, res, account.id, row.remember === 1);
+      return { state: 'success' as const, account: publicAccount(account) };
+    });
+    if (result.state === 'expired') {
+      res.clearCookie(pendingCookie, cookieSettings(req));
+      throw new RequestError(401, 'Verification expired. Please sign in again.');
+    }
+    if (result.state === 'invalid') throw new RequestError(401, 'Incorrect verification code. Try again.');
+    res.clearCookie(pendingCookie, cookieSettings(req));
+    res.json({ account: result.account });
+  }));
+
+  app.post('/api/auth/otp/resend', limitAttempts(5, hosted ? db : undefined), route(async (req, res) => {
+    const token = pendingToken(req);
+    if (!token) throw new RequestError(401, 'Please sign in again.');
+    const sentAt = Date.now();
+    const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
+    const result = await transaction(db, async tx => {
+      const row = await tx.prepare('SELECT * FROM otp_login_challenges WHERE token_hash = ?')
+        .get(tokenHash(token)) as unknown as ChallengeRow | undefined;
+      if (!row || row.expires_at <= sentAt || row.attempts >= 5) throw new RequestError(401, 'Please sign in again.');
+      if (row.resends >= 3 || row.sent_at + resendDelay > sentAt) throw new RequestError(429, 'Please wait before requesting another code.');
+      const account = await findAccount(tx, row.account_id);
+      if (!account || account.accountStatus !== 'active' || account.passwordHash !== row.password_hash || account.email !== row.email ||
+        account.role === 'student' && await tx.prepare("SELECT 1 FROM student_admissions WHERE account_id = ? AND approved_at = ''").get(account.id)) {
+        throw new RequestError(401, 'Please sign in again.');
+      }
+      await tx.prepare('UPDATE otp_login_challenges SET code_hash=?,resends=resends+1,sent_at=? WHERE token_hash=?')
+        .run(codeDigest(token, code), sentAt, tokenHash(token));
+      return { email: row.email };
+    });
+    try {
+      await otpSender(db, result.email, code);
+    } catch {
+      await db.prepare('DELETE FROM otp_login_challenges WHERE token_hash = ?').run(tokenHash(token));
+      res.clearCookie(pendingCookie, cookieSettings(req));
+      throw new RequestError(503, 'PBS could not resend your code. Sign in again or contact PBS support.');
+    }
+    res.json({ sent: true });
+  }));
+
+  app.post('/api/auth/otp/cancel', route(async (req, res) => {
+    const token = pendingToken(req);
+    if (token) await db.prepare('DELETE FROM otp_login_challenges WHERE token_hash = ?').run(tokenHash(token));
+    res.clearCookie(pendingCookie, cookieSettings(req));
+    res.status(204).end();
   }));
 
   app.post('/api/auth/logout', route(async (req, res) => {
     await db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(requestToken(req));
+    const token = pendingToken(req);
+    if (token) await db.prepare('DELETE FROM otp_login_challenges WHERE token_hash = ?').run(tokenHash(token));
     res.clearCookie(cookieName, cookieSettings(req));
+    res.clearCookie(pendingCookie, cookieSettings(req));
     res.status(204).end();
   }));
 

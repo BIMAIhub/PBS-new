@@ -2,6 +2,7 @@ import express from 'express';
 import { openDatabase } from './database.js';
 import { provisionInitialAdministrator } from './administrators.js';
 import { mountAuth, requireAccount } from './auth.js';
+import type { OtpSender } from './otp-mail.js';
 import { mountAdmin } from './admin.js';
 import { mountStudent } from './student.js';
 import { mountMedia } from './media.js';
@@ -20,7 +21,7 @@ import { mountControls } from './control-routes.js';
 import { mountPlayback } from './playback.js';
 import { apiError, field, limitAttempts, RequestError, route } from './http.js';
 
-export async function createPortalApp(hosted = false) {
+export async function createPortalApp(hosted = false, dependencies: { otpSender?: OtpSender } = {}) {
   const app = express();
   const publicOrigin = process.env.PBS_PUBLIC_ORIGIN ? new URL(process.env.PBS_PUBLIC_ORIGIN).origin : '';
   const db = await openDatabase(hosted);
@@ -58,7 +59,7 @@ export async function createPortalApp(hosted = false) {
     await db.prepare('SELECT 1').get();
     res.json({ status: 'ok' });
   }));
-  mountAuth(app, db, hosted);
+  mountAuth(app, db, hosted, dependencies.otpSender);
   mountBranding(app, db, hosted);
   mountLiveClasses(app, db, hosted);
   mountAdmin(app, db, hosted);

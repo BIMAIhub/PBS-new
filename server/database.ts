@@ -187,6 +187,13 @@ const schema = `
       expires_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at);
+    CREATE TABLE IF NOT EXISTS otp_login_challenges (
+      token_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL UNIQUE REFERENCES accounts(id) ON DELETE CASCADE,
+      code_hash TEXT NOT NULL, password_hash TEXT NOT NULL, email TEXT NOT NULL,
+      expires_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+      resends INTEGER NOT NULL DEFAULT 0, sent_at INTEGER NOT NULL, remember INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS otp_challenges_expiry ON otp_login_challenges(expires_at);
     CREATE TABLE IF NOT EXISTS rate_limits (
       id TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at INTEGER NOT NULL
     );
