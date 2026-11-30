@@ -20,8 +20,8 @@ const tokenHash = (token: string) => createHash('sha256').update(token).digest('
 
 
 function pendingToken(req: Request) {
-  const value = req.headers.cookie?.split(/;\\s*/).find(cookie => cookie.startsWith(`${pendingCookie}=`))?.slice(pendingCookie.length + 1);
-  return value && /^[\\w-]{43}$/.test(value) ? value : '';
+  const value = req.headers.cookie?.split(/;\s*/).find(cookie => cookie.startsWith(`${pendingCookie}=`))?.slice(pendingCookie.length + 1);
+  return value && /^[\w-]{43}$/.test(value) ? value : '';
 }
 const codeDigest = (token: string, code: string) => createHash('sha256').update(`pbs-login-otp:${token}:${code}`).digest('hex');
 const maskedEmail = (email: string) => {
@@ -165,7 +165,7 @@ export function mountAuth(app: Express, db: WritableDatabase, hosted: boolean, o
 
   app.post('/api/auth/otp/verify', limitAttempts(20, hosted ? db : undefined), route(async (req, res) => {
     const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
-    if (!/^\\d{6}$/.test(code)) throw badRequest('Enter the six-digit email verification code.');
+    if (!/^\d{6}$/.test(code)) throw badRequest('Enter the six-digit email verification code.');
     const token = pendingToken(req);
     if (!token) throw new RequestError(401, 'Start sign-in again to receive a new code.');
     const result = await transaction(db, async tx => {
