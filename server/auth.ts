@@ -90,20 +90,34 @@ export function mountAuth(app: Express, db: WritableDatabase, hosted: boolean) {
       WHERE role = ? AND (email = ? COLLATE NOCASE OR id = ? COLLATE NOCASE OR roll_number = ? COLLATE NOCASE)`)
       .get(role, identifier, identifier, identifier) as unknown as AccountRow | undefined;
     const matches = await verifyPassword(password, account?.passwordHash ?? '');
-    if (!account || !matches) throw new RequestError(401, 'Check your email or student ID and password.');
+    if (!account) throw new RequestError(401, 'Check your email or student ID and password.');
     const signedIn = await transaction(db, async tx => {
       const latest = await findAccount(tx, account.id);
       if (!latest || latest.passwordHash !== account.passwordHash || latest.email !== account.email || latest.rollNumber !== account.rollNumber) {
         throw new RequestError(401, 'Check your email or student ID and password.');
       }
+      const time = Date.now();
+      const failures = await tx.prepare('SELECT count, locked_until FROM login_failures WHERE account_id = ?').get(account.id);
+      if (Number(failures?.locked_until ?? 0) > time) return { locked: true } as const;
+      if (!matches) {
+        const count = (Number(failures?.locked_until ?? 0) > 0 ? 0 : Number(failures?.count ?? 0)) + 1;
+        const lockedUntil = count >= 5 ? time + 15 * 60_000 : 0;
+        await tx.prepare('INSERT INTO login_failures(account_id, count, locked_until) VALUES (?, ?, ?) ON CONFLICT(account_id) DO UPDATE SET count = excluded.count, locked_until = excluded.locked_until').run(account.id, count, lockedUntil);
+        return { locked: lockedUntil > 0 } as const;
+      }
+      await tx.prepare('DELETE FROM login_failures WHERE account_id = ?').run(account.id);
       if (latest.accountStatus !== 'active') throw new RequestError(403, 'This account is inactive. Contact PBS for help.');
       if (latest.role === 'student' && await tx.prepare("SELECT 1 FROM student_admissions WHERE account_id = ? AND approved_at = ''").get(latest.id)) {
         throw new RequestError(403, 'Your application is awaiting PBS approval. Your sign-in details will be issued after approval.');
       }
       await startSession(tx, req, res, latest.id, req.body.remember === true);
-      return publicAccount(latest);
+      return { account: publicAccount(latest) } as const;
     });
-    res.json({ account: signedIn });
+    if ('locked' in signedIn) {
+      // Keep the response generic to avoid revealing registered account identifiers.
+      throw new RequestError(401, 'Check your sign-in details. If repeated attempts failed, wait 15 minutes before trying again.');
+    }
+    res.json({ account: signedIn.account });
   }));
 
   app.post('/api/auth/logout', route(async (req, res) => {

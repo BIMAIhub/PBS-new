@@ -187,6 +187,10 @@ const schema = `
       expires_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at);
+    CREATE TABLE IF NOT EXISTS login_failures (
+      account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+      count INTEGER NOT NULL, locked_until INTEGER NOT NULL DEFAULT 0
+    );
     CREATE TABLE IF NOT EXISTS rate_limits (
       id TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at INTEGER NOT NULL
     );
