@@ -1,5 +1,5 @@
 import { useEffect,useRef,useState } from 'react';
-import { Download,File,Plus,Upload } from 'lucide-react';
+import { Download,ExternalLink as ExternalIcon,File,Plus,Upload } from 'lucide-react';
 import type { Course } from './types';
 import type { LearningResource } from './education-types';
 import { messageFrom,send } from './api';
@@ -26,9 +26,27 @@ export function LearningFileUpload({courseId,kind='resource',onReady,onBusy}:{co
 export function ResourceLinks({resources}:{resources:LearningResource[]}) {
   return <div className="pbs-resource-list">{resources.map(r=><article className="pbs-record-row" key={r.id}><div><h3><File size={16}/>{r.title}</h3><p className="pbs-muted">{r.description}</p><small>{r.scope==='course'?'Course':r.moduleTitle}{r.lessonTitle?` / ${r.lessonTitle}`:''}{r.size?` · ${(r.size/1048576).toFixed(1)} MB`:''}</small></div><a className="pbs-button pbs-button-outline" href={r.downloadUrl} target="_blank" rel="noopener noreferrer"><Download size={16}/>Download</a></article>)}</div>;
 }
-export function ResourceLibrary({courseId,lessonId,moduleId}:{courseId?:string;lessonId?:string;moduleId?:string}) {
+export function ResourceLibrary({courseId,lessonId,moduleId,compact=false,extraLinks}:{courseId?:string;lessonId?:string;moduleId?:string;compact?:boolean;extraLinks?:{id:string;title:string;url:string}[]}) {
   const resource=useApiResource<{resources:LearningResource[]}>(`/student/learning-resources${courseId?`?courseId=${encodeURIComponent(courseId)}`:''}`);
   const rows=resource.data?.resources.filter(r=>!lessonId||r.scope==='course'||r.scope==='module'&&r.moduleId===moduleId||r.lessonId===lessonId)||[];
+  const links=extraLinks||[];
+  if (compact) {
+    if (!rows.length && !links.length) return resource.error ? <FormError error={resource.error}/> : null;
+    return <div className="pbs-compact-resources" aria-label="Lesson practice files">
+      <span className="pbs-compact-resources-label"><File size={13}/> Resources</span>
+      <div className="pbs-compact-resources-list">
+        {rows.map(r=><span className="pbs-compact-resource-chip" key={r.id} title={[r.title,r.description].filter(Boolean).join(' — ')}>
+          <span className="pbs-compact-resource-name">{r.title}</span>
+          {r.size>0&&<span className="pbs-compact-resource-size">{(r.size/1048576).toFixed(1)} MB</span>}
+          <a className="pbs-compact-download-btn" href={r.downloadUrl} target="_blank" rel="noopener noreferrer"><Download size={12}/>Download</a>
+        </span>)}
+        {links.map(link=><span className="pbs-compact-resource-chip" key={`link-${link.id}`} title={link.title}>
+          <span className="pbs-compact-resource-name">{link.title}</span>
+          <a className="pbs-compact-download-btn" href={link.url} target="_blank" rel="noopener noreferrer"><ExternalIcon size={12}/>Open</a>
+        </span>)}
+      </div>
+    </div>;
+  }
   return <Panel title={lessonId?'Lesson practice files':'Practice files & downloads'}><FormError error={resource.error}/>{rows.length?<ResourceLinks resources={rows}/>:<p className="pbs-muted">{resource.data?'No downloadable practice files are available here yet.':'Loading practice files…'}</p>}</Panel>;
 }
 export function ResourcePicker({courseId,selected,onChange}:{courseId:string;selected:string[];onChange:(ids:string[])=>void}) {
