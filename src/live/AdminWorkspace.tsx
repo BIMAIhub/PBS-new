@@ -36,6 +36,7 @@ import { NotificationCenter } from './Notifications';
 import { initialWorkspacePage, MobileAppPage } from './MobileApp';
 import { BrandingAdmin } from './BrandingAdmin';
 import { LiveClassesAdmin } from './LiveClassesAdmin';
+import { resolveCourseCover } from './course-covers';
 import type { AdminAcademyData } from './academy-types';
 import type { Account, AdminWorkspaceData, Assignment, Course, CourseResource, Enrollment, Lesson, Module, Receipt, StudentRecord } from './types';
 import { Button, dateLabel, dateTimeLabel, DialogForm, Empty, ExternalLink, Field, FormError, Input, money, Panel, Status, useApiResource, value } from './ui';
@@ -145,7 +146,10 @@ function CourseManager({ courses, open, onSessions, onChanged,onResources }: { c
     {!courses.length && <Empty title="Create your first course">Add a course, create a module and upload a lesson.</Empty>}
     {courses.map(course => <article className="pbs-course-admin" key={course.id}>
       <div className="pbs-section-top">
-        <div><p className="pbs-muted">{course.category}</p><h3>{course.title}</h3><p className="pbs-muted">{money(course.fee)} · {course.modules.length} modules</p></div>
+        <div className="pbs-course-admin-lead">
+          <img className="pbs-course-admin-thumb" src={resolveCourseCover(course)} alt={`${course.title} cover`} loading="lazy" />
+          <div><p className="pbs-muted">{course.category}</p><h3>{course.title}</h3><p className="pbs-muted">{money(course.fee)} · {course.modules.length} modules</p></div>
+        </div>
         <div className="pbs-actions"><Status value={course.published ? 'Published' : 'Draft'} />{course.paused && <Status value="Paused" />}</div>
       </div>
       {course.paused && <p className="pbs-muted">{course.pauseReason || 'Course access and new enrollments are paused.'}</p>}

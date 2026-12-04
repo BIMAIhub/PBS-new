@@ -28,6 +28,7 @@ export interface CourseSummary {
   published: boolean;
   paused?: boolean;
   pauseReason?: string;
+  coverImage?: string;
   price?: PriceQuote;
   approvedEnrollments?: number;
 }

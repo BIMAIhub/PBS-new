@@ -60,6 +60,11 @@ export function mountCourseContent(app: Express, db: WritableDatabase) {
       await tx.prepare('INSERT INTO courses VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)')
         .run(targetId, title, String(source.description), String(source.category), String(source.instructor), String(source.schedule), Number(source.fee), stamp);
 
+      const cover = await tx.prepare('SELECT cover_image FROM course_covers WHERE course_id=?').get(source.id);
+      if (cover?.cover_image) {
+        await tx.prepare('INSERT INTO course_covers VALUES (?, ?, ?)').run(targetId, String(cover.cover_image), stamp);
+      }
+
       const page = await tx.prepare('SELECT * FROM course_pages WHERE course_id=?').get(source.id);
       if (page) {
         await tx.prepare('INSERT INTO course_pages VALUES (?, ?, ?, ?, ?, ?)')

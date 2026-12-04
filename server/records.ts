@@ -13,7 +13,8 @@ import { lessonAccess, moduleAccess } from './learning-access.js';
 
 const courseFields = `id, title, description, category, instructor, schedule, fee, published,
   COALESCE((SELECT paused FROM course_controls WHERE course_id = courses.id), 0) AS paused,
-  COALESCE((SELECT reason FROM course_controls WHERE course_id = courses.id), '') AS pauseReason`;
+  COALESCE((SELECT reason FROM course_controls WHERE course_id = courses.id), '') AS pauseReason,
+  COALESCE((SELECT cover_image FROM course_covers WHERE course_id = courses.id), '') AS coverImage`;
 const enrollmentFields = `e.id, e.account_id AS studentId, a.name AS studentName, a.email,
   e.course_id AS courseId, c.title AS courseTitle, e.status, e.total, e.requested_payment AS requestedPayment,
   e.reference, e.submitted_at AS submittedAt, e.approved_at AS approvedAt, e.notes, COALESCE(ed.due_date, '') AS dueDate,

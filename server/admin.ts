@@ -13,6 +13,19 @@ import { activeStudent } from './access-controls.js';
 import { queueAutomation } from './mail.js';
 import { assignEnrollmentBatch } from './learning-access.js';
 
+function validateCoverImage(value: unknown): string {
+  if (value === undefined || value === null || value === '') return '';
+  if (typeof value !== 'string') throw badRequest('Choose a valid course cover image.');
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  if (trimmed === '/bim-study-model.webp' || /^\/course-covers\/[a-z0-9-]+\.svg$/.test(trimmed)) return trimmed;
+  if (/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) {
+    if (trimmed.length > 380_000) throw badRequest('Course cover image is too large. Choose an image under 250 KB.');
+    return trimmed;
+  }
+  throw badRequest('Choose a preset course cover or upload a PNG, JPG, or WebP image.');
+}
+
 export function mountAdmin(app: Express, db: WritableDatabase, hosted: boolean) {
   app.patch('/api/admin/profile', limitAttempts(10, hosted ? db : undefined), route(async (req, res) => {
     const admin = await requireAccount(db, req, 'admin');
@@ -48,16 +61,36 @@ export function mountAdmin(app: Express, db: WritableDatabase, hosted: boolean) 
   app.post('/api/admin/courses', route(async (req, res) => {
     await requireAccount(db, req, 'admin');
     const id = makeId();
-    await db.prepare('INSERT INTO courses VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, ...courseValues(req.body), now());
+    const values = courseValues(req.body);
+    const coverImage = req.body?.coverImage !== undefined ? validateCoverImage(req.body.coverImage) : '';
+    await transaction(db, async tx => {
+      await tx.prepare('INSERT INTO courses VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(id, ...values, now());
+      if (coverImage) {
+        await tx.prepare('INSERT INTO course_covers VALUES (?, ?, ?)').run(id, coverImage, now());
+      }
+    });
     res.status(201).json({ course: await courseDetails(db, await courseById(db, id)) });
   }));
 
   app.patch('/api/admin/courses/:id', route(async (req, res) => {
     await requireAccount(db, req, 'admin');
     await courseById(db, req.params.id);
-    await db.prepare(`UPDATE courses SET title = ?, description = ?, category = ?, instructor = ?, schedule = ?,
-      fee = ?, published = ? WHERE id = ?`).run(...courseValues(req.body), req.params.id);
+    const values = courseValues(req.body);
+    const hasCover = req.body?.coverImage !== undefined;
+    const coverImage = hasCover ? validateCoverImage(req.body.coverImage) : '';
+    await transaction(db, async tx => {
+      await tx.prepare(`UPDATE courses SET title = ?, description = ?, category = ?, instructor = ?, schedule = ?,
+        fee = ?, published = ? WHERE id = ?`).run(...values, req.params.id);
+      if (hasCover) {
+        if (coverImage) {
+          await tx.prepare(`INSERT INTO course_covers VALUES (?, ?, ?) ON CONFLICT(course_id) DO UPDATE SET cover_image = excluded.cover_image, updated_at = excluded.updated_at`)
+            .run(req.params.id, coverImage, now());
+        } else {
+          await tx.prepare('DELETE FROM course_covers WHERE course_id = ?').run(req.params.id);
+        }
+      }
+    });
     res.json({ course: await courseDetails(db, await courseById(db, req.params.id)) });
   }));
 

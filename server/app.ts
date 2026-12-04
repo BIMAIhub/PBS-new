@@ -83,6 +83,7 @@ export async function createPortalApp(hosted = false, dependencies: {microsoftGr
   });
   app.use('/api/admin/learning-quizzes',express.json({limit:'768kb'}));
   app.use('/api/admin/certificate-template',express.json({limit:'512kb'}));
+  app.use('/api/admin/courses',express.json({limit:'512kb'}));
   app.use('/api', express.json({ limit: '256kb' }));
   app.use('/api', (req, res, next) => {
     const change = !['GET','HEAD','OPTIONS'].includes(req.method) &&

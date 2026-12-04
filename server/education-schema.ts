@@ -90,4 +90,9 @@ CREATE TABLE IF NOT EXISTS lesson_releases (
   mode TEXT NOT NULL DEFAULT 'open', release_at TEXT NOT NULL DEFAULT '', class_id TEXT NOT NULL DEFAULT '',
   released INTEGER NOT NULL DEFAULT 0, revision TEXT NOT NULL, PRIMARY KEY(lesson_id,batch_id)
 );
+CREATE TABLE IF NOT EXISTS course_covers (
+  course_id TEXT PRIMARY KEY REFERENCES courses(id) ON DELETE CASCADE,
+  cover_image TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL
+);
 `;
