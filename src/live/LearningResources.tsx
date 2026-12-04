@@ -24,7 +24,7 @@ export function LearningFileUpload({courseId,kind='resource',onReady,onBusy}:{co
   return <div className="pbs-inset"><Field label={kind==='certificate'?'Original certificate PDF (optional)':'Upload a practice file to OneDrive'}><input type="file" disabled={busy||!courseId} accept={kind==='certificate'?'.pdf':'.pdf,.zip,.rvt,.rfa,.dwg,.dxf,.ifc,.nwd,.nwc,.png,.jpg,.jpeg,.docx,.xlsx,.pptx,.txt,.csv'} onChange={e=>{const file=e.target.files?.[0];if(file)void upload(file);e.target.value='';}}/></Field>{status&&<><p className="pbs-muted" role="status">{status}</p><progress max={100} value={progress} aria-label="File upload progress"/></>}{busy&&<Button quiet onClick={()=>abort.current?.abort()}>Cancel upload</Button>}<FormError error={error}/></div>;
 }
 export function ResourceLinks({resources}:{resources:LearningResource[]}) {
-  return <div className="pbs-resource-list">{resources.map(r=><article className="pbs-record-row" key={r.id}><div><h3><File size={16}/>{r.title}</h3><p className="pbs-muted">{r.description}</p><small>{r.scope==='course'?'Course':r.moduleTitle}{r.lessonTitle?` / ${r.lessonTitle}`:''}{r.size?` · ${(r.size/1048576).toFixed(1)} MB`:''}</small></div><a className="pbs-button pbs-button-outline" href={r.downloadUrl} target="_blank" rel="noopener noreferrer"><Download size={16}/>Download</a></article>)}</div>;
+  return <div className="pbs-resource-list">{resources.map(r=><article className="pbs-record-row" key={r.id}><div><h3><File size={16}/>{r.title}</h3><p className="pbs-muted">{r.description}</p><small>{r.scope==='course'?'Course':r.moduleTitle}{r.lessonTitle?` / ${r.lessonTitle}`:''}{r.size?` · ${(r.size/1048576).toFixed(1)} MB`:''}</small></div><a className="pbs-button pbs-button-outline" href={r.downloadUrl} download><Download size={16}/>Download</a></article>)}</div>;
 }
 export function ResourceLibrary({courseId,lessonId,moduleId,compact=false,extraLinks}:{courseId?:string;lessonId?:string;moduleId?:string;compact?:boolean;extraLinks?:{id:string;title:string;url:string}[]}) {
   const resource=useApiResource<{resources:LearningResource[]}>(`/student/learning-resources${courseId?`?courseId=${encodeURIComponent(courseId)}`:''}`);
@@ -38,7 +38,7 @@ export function ResourceLibrary({courseId,lessonId,moduleId,compact=false,extraL
         {rows.map(r=><span className="pbs-compact-resource-chip" key={r.id} title={[r.title,r.description].filter(Boolean).join(' — ')}>
           <span className="pbs-compact-resource-name">{r.title}</span>
           {r.size>0&&<span className="pbs-compact-resource-size">{(r.size/1048576).toFixed(1)} MB</span>}
-          <a className="pbs-compact-download-btn" href={r.downloadUrl} target="_blank" rel="noopener noreferrer"><Download size={12}/>Download</a>
+          <a className="pbs-compact-download-btn" href={r.downloadUrl} download><Download size={12}/>Download</a>
         </span>)}
         {links.map(link=><span className="pbs-compact-resource-chip" key={`link-${link.id}`} title={link.title}>
           <span className="pbs-compact-resource-name">{link.title}</span>
