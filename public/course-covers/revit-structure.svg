@@ -1,57 +1,52 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" role="img" aria-label="Autodesk Revit Structure">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="960" y2="540" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#091B2E"/>
-      <stop offset="55%" stop-color="#103254"/>
-      <stop offset="100%" stop-color="#1A5A96"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#071525"/>
+      <stop offset="60%" stop-color="#0C2640"/>
+      <stop offset="100%" stop-color="#143F69"/>
     </linearGradient>
     <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
-      <path d="M40 0H0V40" stroke="#F4F7FA" stroke-opacity="0.06" stroke-width="1"/>
+      <path d="M40 0H0V40" fill="none" stroke="#F4F7FA" stroke-opacity="0.06" stroke-width="1"/>
     </pattern>
   </defs>
-  <rect width="960" height="540" fill="url(#bg)"/>
-  <rect width="960" height="540" fill="url(#grid)"/>
-  <circle cx="240" cy="140" r="200" fill="#176BB7" fill-opacity="0.18"/>
-  <!-- Structural Grid Floor -->
-  <polygon points="480,415 790,275 480,135 170,275" fill="#081726" stroke="#176BB7" stroke-width="2"/>
-  <line x1="325" y1="205" x2="635" y2="345" stroke="#176BB7" stroke-opacity="0.45" stroke-width="1.5"/>
-  <line x1="635" y1="205" x2="325" y2="345" stroke="#176BB7" stroke-opacity="0.45" stroke-width="1.5"/>
-  <!-- Footings -->
-  <g fill="#EFE7D5" stroke="#D4A94D" stroke-width="1.5">
-    <polygon points="270,275 305,259 340,275 305,291"/>
-    <polygon points="445,354 480,338 515,354 480,370"/>
-    <polygon points="620,275 655,259 690,275 655,291"/>
-    <polygon points="445,196 480,180 515,196 480,212"/>
+  <rect width="960" height="600" fill="url(#bg)"/>
+  <rect width="960" height="600" fill="url(#grid)"/>
+  <!-- Structural foundation footings -->
+  <g fill="#123659" stroke="#2D7CC7" stroke-width="2">
+    <polygon points="480,520 430,496 480,472 530,496"/>
+    <polygon points="280,425 230,401 280,377 330,401"/>
+    <polygon points="680,425 630,401 680,377 730,401"/>
+    <polygon points="480,330 430,306 480,282 530,306"/>
   </g>
-  <!-- Vertical Steel Columns -->
-  <g stroke="#EFE7D5" stroke-width="8" stroke-linecap="round">
-    <line x1="305" y1="275" x2="305" y2="115"/>
-    <line x1="480" y1="354" x2="480" y2="194"/>
-    <line x1="655" y1="275" x2="655" y2="115"/>
-    <line x1="480" y1="196" x2="480" y2="56"/>
+  <!-- Steel columns -->
+  <g stroke-linecap="round">
+    <line x1="480" y1="496" x2="480" y2="210" stroke="#EFE7D5" stroke-width="14"/>
+    <line x1="280" y1="401" x2="280" y2="135" stroke="#D4A94D" stroke-width="14"/>
+    <line x1="680" y1="401" x2="680" y2="135" stroke="#D4A94D" stroke-width="14"/>
+    <line x1="480" y1="306" x2="480" y2="68" stroke="#3B9DF0" stroke-width="12"/>
   </g>
-  <!-- Steel Beams & Bracing (Gold) -->
-  <g stroke="#D4A94D" stroke-width="6" stroke-linejoin="round">
-    <polygon points="480,194 655,115 480,56 305,115" fill="#176BB7" fill-opacity="0.22"/>
-    <line x1="305" y1="195" x2="480" y2="274"/>
-    <line x1="480" y1="274" x2="655" y2="195"/>
+  <!-- Horizontal beams - Level 1 -->
+  <g stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <polygon points="480,365 280,270 480,175 680,270" stroke="#176BB7" stroke-width="12"/>
+    <polygon points="480,365 280,270 480,175 680,270" stroke="#89C7FF" stroke-width="2.5"/>
+    <!-- Level 2 -->
+    <polygon points="480,225 280,130 480,55 680,130" stroke="#EFE7D5" stroke-width="10"/>
+    <!-- Diagonal cross-bracing -->
+    <line x1="280" y1="401" x2="480" y2="365" stroke="#D4A94D" stroke-width="4" stroke-dasharray="10 6"/>
+    <line x1="280" y1="270" x2="480" y2="496" stroke="#D4A94D" stroke-width="4" stroke-dasharray="10 6"/>
+    <line x1="680" y1="401" x2="480" y2="365" stroke="#3B9DF0" stroke-width="4"/>
+    <line x1="680" y1="270" x2="480" y2="496" stroke="#3B9DF0" stroke-width="4"/>
+    <line x1="280" y1="270" x2="480" y2="225" stroke="#EFE7D5" stroke-width="3" stroke-opacity="0.75"/>
+    <line x1="680" y1="270" x2="480" y2="225" stroke="#EFE7D5" stroke-width="3" stroke-opacity="0.75"/>
   </g>
-  <!-- Cross Bracing -->
-  <g stroke="#5AB0F5" stroke-width="2.5" stroke-opacity="0.85">
-    <line x1="305" y1="275" x2="480" y2="194"/>
-    <line x1="305" y1="115" x2="480" y2="354"/>
-    <line x1="480" y1="354" x2="655" y2="115"/>
-    <line x1="480" y1="194" x2="655" y2="275"/>
+  <!-- Gusset / connection nodes -->
+  <g fill="#D4A94D" stroke="#0A1D30" stroke-width="2.5">
+    <circle cx="480" cy="365" r="10"/><circle cx="280" cy="270" r="10"/><circle cx="680" cy="270" r="10"/>
+    <circle cx="480" cy="225" r="10"/><circle cx="280" cy="130" r="10"/><circle cx="680" cy="130" r="10"/>
+    <circle cx="480" cy="55" r="9"/>
   </g>
-  <!-- Grid Bubbles -->
-  <g font-family="system-ui, sans-serif" font-size="13" font-weight="700" text-anchor="middle">
-    <circle cx="155" cy="275" r="15" fill="#0A1D30" stroke="#D4A94D" stroke-width="2"/>
-    <text x="155" y="280" fill="#D4A94D">A</text>
-    <circle cx="805" cy="275" r="15" fill="#0A1D30" stroke="#D4A94D" stroke-width="2"/>
-    <text x="805" y="280" fill="#D4A94D">1</text>
+  <g stroke="#D4A94D" stroke-opacity="0.45" stroke-width="2" fill="none">
+    <path d="M36 72 V36 H72"/><path d="M924 72 V36 H888"/>
+    <path d="M36 528 V564 H72"/><path d="M924 528 V564 H888"/>
   </g>
-  <path d="M40 70V40H70 M920 70V40H890 M40 470V500H70 M920 470V500H890" stroke="#D4A94D" stroke-opacity="0.6" stroke-width="2"/>
-  <rect x="48" y="424" width="285" height="60" rx="12" fill="#081829" fill-opacity="0.82" stroke="#D4A94D" stroke-opacity="0.5"/>
-  <text x="68" y="451" fill="#D4A94D" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" letter-spacing="2">REVIT STRUCTURE</text>
-  <text x="68" y="472" fill="#F4F7FA" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="600">RCC, Steel Framing &amp; Rebar BIM</text>
 </svg>

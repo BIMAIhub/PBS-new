@@ -1,37 +1,45 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" role="img" aria-label="BIM AI and Automation">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="960" y2="540" gradientUnits="userSpaceOnUse">
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#061423"/>
-      <stop offset="55%" stop-color="#0E2E4E"/>
-      <stop offset="100%" stop-color="#176BB7"/>
+      <stop offset="55%" stop-color="#0E2A47"/>
+      <stop offset="100%" stop-color="#174C7D"/>
     </linearGradient>
-    <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse">
-      <path d="M36 0H0V36" stroke="#F4F7FA" stroke-opacity="0.06" stroke-width="1"/>
+    <radialGradient id="core" cx="50%" cy="50%" r="40%">
+      <stop offset="0%" stop-color="#D4A94D" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#0A1D30" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#F4F7FA" stroke-opacity="0.06" stroke-width="1"/>
     </pattern>
   </defs>
-  <rect width="960" height="540" fill="url(#bg)"/>
-  <rect width="960" height="540" fill="url(#grid)"/>
-  <!-- Code Panel Left -->
-  <rect x="96" y="102" width="360" height="248" rx="16" fill="#081829" stroke="#176BB7" stroke-width="2"/>
-  <circle cx="122" cy="126" r="5" fill="#D4A94D"/><circle cx="140" cy="126" r="5" fill="#5AB0F5"/><circle cx="158" cy="126" r="5" fill="#EFE7D5" fill-opacity="0.5"/>
-  <line x1="96" y1="146" x2="456" y2="146" stroke="#176BB7" stroke-opacity="0.45"/>
-  <g font-family="monospace" font-size="13">
-    <text x="120" y="180" fill="#D4A94D">from</text><text x="160" y="180" fill="#EFE7D5">Autodesk.Revit import DB</text>
-    <text x="120" y="210" fill="#5AB0F5">def</text><text x="152" y="210" fill="#F4F7FA">automate_bim_model(doc):</text>
-    <text x="138" y="240" fill="#B8CBE0">elems = collect_elements(doc)</text>
-    <text x="138" y="270" fill="#B8CBE0">sync_parameters(elems)</text>
-    <text x="138" y="300" fill="#D4A94D">return</text><text x="196" y="300" fill="#EFE7D5">"95% time saved"</text>
+  <rect width="960" height="600" fill="url(#bg)"/>
+  <rect width="960" height="600" fill="url(#grid)"/>
+  <rect width="960" height="600" fill="url(#core)"/>
+  <!-- Circuit / neural connections -->
+  <g fill="none" stroke-width="2.5">
+    <path d="M180,180 L340,240 L480,300 L620,240 L780,180" stroke="#3B9DF0" stroke-opacity="0.7"/>
+    <path d="M180,300 L340,300 L480,300 L620,300 L780,300" stroke="#D4A94D" stroke-opacity="0.85"/>
+    <path d="M180,420 L340,360 L480,300 L620,360 L780,420" stroke="#EFE7D5" stroke-opacity="0.65"/>
+    <path d="M340,240 L340,360 M620,240 L620,360" stroke="#2D7CC7" stroke-opacity="0.5"/>
   </g>
-  <!-- AI Connection Bridge -->
-  <path d="M456 226 C510 226, 510 226, 566 226" stroke="#D4A94D" stroke-width="3.5" stroke-dasharray="8 5"/>
-  <circle cx="511" cy="226" r="24" fill="#D4A94D"/>
-  <text x="511" y="232" text-anchor="middle" fill="#081829" font-family="system-ui, sans-serif" font-size="14" font-weight="900">AI</text>
-  <!-- 3D Automated BIM Cube Right -->
-  <polygon points="710,350 845,286 845,172 710,236" fill="#176BB7" fill-opacity="0.35" stroke="#EFE7D5" stroke-width="2"/>
-  <polygon points="710,350 575,286 575,172 710,236" fill="#0C2A46" fill-opacity="0.8" stroke="#5AB0F5" stroke-width="2"/>
-  <polygon points="710,236 845,172 710,108 575,172" fill="#EFE7D5" fill-opacity="0.9" stroke="#D4A94D" stroke-width="2.5"/>
-  <path d="M40 70V40H70 M920 70V40H890 M40 470V500H70 M920 470V500H890" stroke="#D4A94D" stroke-opacity="0.6" stroke-width="2"/>
-  <rect x="48" y="424" width="320" height="60" rx="12" fill="#081829" fill-opacity="0.82" stroke="#D4A94D" stroke-opacity="0.5"/>
-  <text x="68" y="451" fill="#D4A94D" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" letter-spacing="2">BIM AI &amp; AUTOMATION</text>
-  <text x="68" y="472" fill="#F4F7FA" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="600">Revit API, pyRevit, C# &amp; AI Tools</text>
+  <!-- Central AI chip / BIM core -->
+  <g transform="translate(480,300)">
+    <polygon points="0,-105 92,-52 92,52 0,105 -92,52 -92,-52" fill="#0B2239" stroke="#D4A94D" stroke-width="3.5"/>
+    <polygon points="0,-72 62,-36 62,36 0,72 -62,36 -62,-36" fill="#176BB7" fill-opacity="0.45" stroke="#EFE7D5" stroke-width="2"/>
+    <!-- Spark / AI star inside -->
+    <path d="M0,-44 Q8,-8 44,0 Q8,8 0,44 Q-8,8 -44,0 Q-8,-8 0,-44 Z" fill="#D4A94D"/>
+    <circle r="10" fill="#EFE7D5"/>
+  </g>
+  <!-- Perimeter nodes -->
+  <g fill="#0B2239" stroke-width="3">
+    <circle cx="180" cy="180" r="16" stroke="#3B9DF0"/><circle cx="180" cy="300" r="18" stroke="#D4A94D"/><circle cx="180" cy="420" r="16" stroke="#EFE7D5"/>
+    <circle cx="780" cy="180" r="16" stroke="#3B9DF0"/><circle cx="780" cy="300" r="18" stroke="#D4A94D"/><circle cx="780" cy="420" r="16" stroke="#EFE7D5"/>
+    <circle cx="340" cy="240" r="10" fill="#3B9DF0" stroke="#061423"/><circle cx="340" cy="360" r="10" fill="#EFE7D5" stroke="#061423"/>
+    <circle cx="620" cy="240" r="10" fill="#3B9DF0" stroke="#061423"/><circle cx="620" cy="360" r="10" fill="#EFE7D5" stroke="#061423"/>
+  </g>
+  <g stroke="#D4A94D" stroke-opacity="0.45" stroke-width="2" fill="none">
+    <path d="M36 72 V36 H72"/><path d="M924 72 V36 H888"/>
+    <path d="M36 528 V564 H72"/><path d="M924 528 V564 H888"/>
+  </g>
 </svg>

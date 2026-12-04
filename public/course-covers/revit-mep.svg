@@ -1,53 +1,70 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" role="img" aria-label="Autodesk Revit MEP">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="960" y2="540" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#081829"/>
-      <stop offset="55%" stop-color="#0E2E4D"/>
-      <stop offset="100%" stop-color="#174E82"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#071525"/>
+      <stop offset="55%" stop-color="#0E2A47"/>
+      <stop offset="100%" stop-color="#133D66"/>
     </linearGradient>
+    <radialGradient id="glow" cx="55%" cy="48%" r="48%">
+      <stop offset="0%" stop-color="#176BB7" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#0A1D30" stop-opacity="0"/>
+    </radialGradient>
     <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
-      <path d="M40 0H0V40" stroke="#F4F7FA" stroke-opacity="0.06" stroke-width="1"/>
+      <path d="M40 0H0V40" fill="none" stroke="#F4F7FA" stroke-opacity="0.06" stroke-width="1"/>
     </pattern>
-    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#E7C572"/>
-      <stop offset="100%" stop-color="#C69538"/>
-    </linearGradient>
-    <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#3B9AE8"/>
-      <stop offset="100%" stop-color="#176BB7"/>
-    </linearGradient>
   </defs>
-  <rect width="960" height="540" fill="url(#bg)"/>
-  <rect width="960" height="540" fill="url(#grid)"/>
-  <circle cx="760" cy="110" r="220" fill="#176BB7" fill-opacity="0.18"/>
-  <circle cx="180" cy="460" r="180" fill="#D4A94D" fill-opacity="0.12"/>
-  <!-- Isometric floor plate -->
-  <polygon points="480,395 790,250 480,105 170,250" fill="#0B2239" stroke="#D4A94D" stroke-opacity="0.45" stroke-width="2"/>
-  <polygon points="480,415 790,270 790,250 480,395" fill="#071626" stroke="#176BB7" stroke-opacity="0.5"/>
-  <polygon points="480,415 170,270 170,250 480,395" fill="#0D2A46" stroke="#176BB7" stroke-opacity="0.5"/>
-  <!-- Isometric HVAC Main Trunk Duct -->
-  <polygon points="270,225 460,136 510,160 320,249" fill="url(#blue)" stroke="#F4F7FA" stroke-opacity="0.45" stroke-width="1.5"/>
-  <polygon points="320,249 510,160 510,202 320,291" fill="#12518C" stroke="#F4F7FA" stroke-opacity="0.3"/>
-  <polygon points="270,225 320,249 320,291 270,267" fill="#0C3863" stroke="#F4F7FA" stroke-opacity="0.35"/>
-  <!-- Branch Ducts -->
-  <polygon points="470,180 655,266 625,280 440,194" fill="url(#blue)" stroke="#F4F7FA" stroke-opacity="0.45" stroke-width="1.5"/>
-  <polygon points="625,280 655,266 655,296 625,310" fill="#0F467A"/>
-  <polygon points="440,194 625,280 625,310 440,224" fill="#155D9E"/>
-  <!-- AHU Equipment Unit -->
-  <polygon points="565,155 675,206 610,237 500,186" fill="#EFE7D5" stroke="#D4A94D" stroke-width="2"/>
-  <polygon points="610,237 675,206 675,260 610,291" fill="#D5C7A7" stroke="#D4A94D" stroke-opacity="0.6"/>
-  <polygon points="500,186 610,237 610,291 500,240" fill="#E3D7BC" stroke="#D4A94D" stroke-opacity="0.6"/>
-  <!-- Chilled Water & Plumbing Pipes (Gold) -->
-  <path d="M250 286 L435 372 L670 262" stroke="url(#gold)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M275 304 L435 379 L695 258" stroke="#E7C572" stroke-opacity="0.65" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="435" cy="372" r="9" fill="#0A1D30" stroke="#D4A94D" stroke-width="3"/>
-  <circle cx="545" cy="321" r="7" fill="#D4A94D"/>
-  <!-- Electrical Conduit -->
-  <path d="M350 160 L480 222 L595 168" stroke="#F4F7FA" stroke-opacity="0.7" stroke-width="3" stroke-dasharray="8 6"/>
-  <!-- Blueprint Corner Markers -->
-  <path d="M40 70V40H70 M920 70V40H890 M40 470V500H70 M920 470V500H890" stroke="#D4A94D" stroke-opacity="0.6" stroke-width="2"/>
-  <!-- Label Pill -->
-  <rect x="48" y="424" width="275" height="60" rx="12" fill="#081829" fill-opacity="0.82" stroke="#D4A94D" stroke-opacity="0.5"/>
-  <text x="68" y="451" fill="#D4A94D" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" letter-spacing="2">REVIT MEP · LOD 300–500</text>
-  <text x="68" y="472" fill="#F4F7FA" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="600">HVAC, Piping &amp; Building Services</text>
+  <rect width="960" height="600" fill="url(#bg)"/>
+  <rect width="960" height="600" fill="url(#grid)"/>
+  <rect width="960" height="600" fill="url(#glow)"/>
+  <g stroke="#D4A94D" stroke-opacity="0.18" fill="none" stroke-width="1.2">
+    <path d="M120 440 L480 250 L840 440 L480 560 Z"/>
+    <path d="M180 410 L480 250 L780 410"/>
+  </g>
+  <!-- Isometric floor slab -->
+  <polygon points="480,505 190,365 480,225 770,365" fill="#0B2239" stroke="#2D7CC7" stroke-opacity="0.55" stroke-width="2"/>
+  <polygon points="480,505 190,365 190,382 480,522" fill="#081829" stroke="#1E5B96" stroke-width="1.5"/>
+  <polygon points="480,505 770,365 770,382 480,522" fill="#102F4F" stroke="#1E5B96" stroke-width="1.5"/>
+  <!-- Mechanical AHU unit -->
+  <g transform="translate(265,250)">
+    <polygon points="90,0 175,42 90,84 5,42" fill="#EFE7D5" stroke="#D4A94D" stroke-width="2"/>
+    <polygon points="5,42 90,84 90,152 5,110" fill="#176BB7" stroke="#0A1D30" stroke-width="1.5"/>
+    <polygon points="90,84 175,42 175,110 90,152" fill="#0F467A" stroke="#0A1D30" stroke-width="1.5"/>
+    <line x1="25" y1="68" x2="72" y2="92" stroke="#EFE7D5" stroke-width="3" stroke-linecap="round"/>
+    <line x1="25" y1="82" x2="72" y2="106" stroke="#EFE7D5" stroke-width="3" stroke-linecap="round"/>
+    <line x1="25" y1="96" x2="72" y2="120" stroke="#EFE7D5" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="132" cy="96" r="18" fill="#0A1D30" stroke="#D4A94D" stroke-width="2.5"/>
+    <circle cx="132" cy="96" r="6" fill="#D4A94D"/>
+  </g>
+  <!-- Blue Supply HVAC Ductwork -->
+  <g fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M440,320 L555,262 L680,324 L610,360" stroke="#3B9DF0" stroke-width="22"/>
+    <path d="M440,320 L555,262 L680,324 L610,360" stroke="#9BD0FF" stroke-width="4" stroke-dasharray="14 14" stroke-opacity="0.7"/>
+    <path d="M555,262 L555,195 L665,140" stroke="#1F7FD4" stroke-width="16"/>
+  </g>
+  <!-- Gold Piping & Electrical Conduit -->
+  <g fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M355,392 L475,452 L655,362 L725,398" stroke="#D4A94D" stroke-width="10"/>
+    <path d="M355,392 L475,452 L655,362 L725,398" stroke="#FFF2CC" stroke-width="2" stroke-opacity="0.75"/>
+    <path d="M475,452 L475,375 L560,332" stroke="#E8C772" stroke-width="7"/>
+  </g>
+  <!-- Cream Return Duct -->
+  <g fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M270,295 L220,270 L370,195 L495,258" stroke="#EFE7D5" stroke-width="14"/>
+    <path d="M270,295 L220,270 L370,195 L495,258" stroke="#176BB7" stroke-width="2.5" stroke-dasharray="10 10"/>
+  </g>
+  <!-- Diffuser nodes & flow rings -->
+  <g>
+    <circle cx="665" cy="140" r="10" fill="#D4A94D"/>
+    <circle cx="665" cy="140" r="20" fill="none" stroke="#D4A94D" stroke-opacity="0.45" stroke-width="2"/>
+    <circle cx="610" cy="360" r="9" fill="#EFE7D5"/>
+    <circle cx="725" cy="398" r="9" fill="#D4A94D"/>
+    <circle cx="495" cy="258" r="8" fill="#5CB4FF"/>
+  </g>
+  <!-- Corner architectural framing -->
+  <g stroke="#D4A94D" stroke-opacity="0.45" stroke-width="2" fill="none">
+    <path d="M36 72 V36 H72"/>
+    <path d="M924 72 V36 H888"/>
+    <path d="M36 528 V564 H72"/>
+    <path d="M924 528 V564 H888"/>
+  </g>
 </svg>

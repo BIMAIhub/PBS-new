@@ -1,39 +1,45 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" role="img" aria-label="Parametric Revit Families">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="960" y2="540" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#081829"/>
-      <stop offset="55%" stop-color="#0E3050"/>
-      <stop offset="100%" stop-color="#176BB7"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#071525"/>
+      <stop offset="55%" stop-color="#0F2D4A"/>
+      <stop offset="100%" stop-color="#154470"/>
     </linearGradient>
-    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
-      <path d="M32 0H0V32" stroke="#F4F7FA" stroke-opacity="0.06" stroke-width="1"/>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#F4F7FA" stroke-opacity="0.06" stroke-width="1"/>
     </pattern>
   </defs>
-  <rect width="960" height="540" fill="url(#bg)"/>
-  <rect width="960" height="540" fill="url(#grid)"/>
-  <!-- Reference Planes (Green/Gold dashed) -->
-  <line x1="480" y1="60" x2="480" y2="415" stroke="#D4A94D" stroke-width="2" stroke-dasharray="10 6"/>
-  <line x1="210" y1="240" x2="750" y2="240" stroke="#D4A94D" stroke-width="2" stroke-dasharray="10 6"/>
-  <line x1="340" y1="85" x2="340" y2="395" stroke="#5AB0F5" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="6 6"/>
-  <line x1="620" y1="85" x2="620" y2="395" stroke="#5AB0F5" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="6 6"/>
-  <!-- Parametric Equipment Component -->
-  <rect x="340" y="150" width="280" height="180" rx="14" fill="#EFE7D5" stroke="#D4A94D" stroke-width="3"/>
-  <rect x="366" y="176" width="110" height="128" rx="8" fill="#176BB7" fill-opacity="0.2" stroke="#176BB7" stroke-width="2"/>
-  <circle cx="550" cy="240" r="44" fill="#0A1D30" stroke="#176BB7" stroke-width="3"/>
-  <circle cx="550" cy="240" r="18" fill="#D4A94D"/>
-  <!-- Labeled Dimension Lines -->
-  <line x1="340" y1="112" x2="620" y2="112" stroke="#F4F7FA" stroke-width="1.8"/>
-  <line x1="340" y1="102" x2="340" y2="122" stroke="#F4F7FA" stroke-width="2"/>
-  <line x1="620" y1="102" x2="620" y2="122" stroke="#F4F7FA" stroke-width="2"/>
-  <rect x="424" y="97" width="112" height="28" rx="6" fill="#0A1D30" stroke="#D4A94D"/>
-  <text x="480" y="116" text-anchor="middle" fill="#D4A94D" font-family="monospace" font-size="13" font-weight="700">Width = W</text>
-  <line x1="668" y1="150" x2="668" y2="330" stroke="#F4F7FA" stroke-width="1.8"/>
-  <line x1="658" y1="150" x2="678" y2="150" stroke="#F4F7FA" stroke-width="2"/>
-  <line x1="658" y1="330" x2="678" y2="330" stroke="#F4F7FA" stroke-width="2"/>
-  <rect x="682" y="225" width="104" height="28" rx="6" fill="#0A1D30" stroke="#5AB0F5"/>
-  <text x="734" y="244" text-anchor="middle" fill="#EFE7D5" font-family="monospace" font-size="12" font-weight="700">Height = H</text>
-  <path d="M40 70V40H70 M920 70V40H890 M40 470V500H70 M920 470V500H890" stroke="#D4A94D" stroke-opacity="0.6" stroke-width="2"/>
-  <rect x="48" y="424" width="315" height="60" rx="12" fill="#081829" fill-opacity="0.82" stroke="#D4A94D" stroke-opacity="0.5"/>
-  <text x="68" y="451" fill="#D4A94D" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" letter-spacing="2">PARAMETRIC FAMILIES (.RFA)</text>
-  <text x="68" y="472" fill="#F4F7FA" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="600">LOD 400 Family Creation &amp; Formulas</text>
+  <rect width="960" height="600" fill="url(#bg)"/>
+  <rect width="960" height="600" fill="url(#grid)"/>
+  <!-- Reference planes (green/gold dashed Revit family planes) -->
+  <g stroke="#D4A94D" stroke-opacity="0.65" stroke-width="2" stroke-dasharray="10 8">
+    <line x1="480" y1="65" x2="480" y2="535"/>
+    <line x1="150" y1="300" x2="810" y2="300"/>
+    <line x1="275" y1="120" x2="275" y2="480" stroke="#5CB4FF" stroke-opacity="0.5"/>
+    <line x1="685" y1="120" x2="685" y2="480" stroke="#5CB4FF" stroke-opacity="0.5"/>
+  </g>
+  <!-- Isometric parametric component -->
+  <g transform="translate(480,300)">
+    <polygon points="0,-130 165,-48 0,34 -165,-48" fill="#EFE7D5" stroke="#0A1D30" stroke-width="2.5"/>
+    <polygon points="-165,-48 0,34 0,138 -165,56" fill="#176BB7" stroke="#0A1D30" stroke-width="2.5"/>
+    <polygon points="0,34 165,-48 165,56 0,138" fill="#0E4478" stroke="#0A1D30" stroke-width="2.5"/>
+    <!-- Inner extruded parametric core -->
+    <polygon points="0,-92 85,-48 0,-4 -85,-48" fill="#D4A94D"/>
+    <polygon points="-85,-48 0,-4 0,24 -85,-20" fill="#B58C35"/>
+    <polygon points="0,-4 85,-48 85,-20 0,24" fill="#EFE7D5"/>
+    <!-- Connector ports -->
+    <circle cx="-82" cy="48" r="22" fill="#0A1D30" stroke="#EFE7D5" stroke-width="3"/>
+    <circle cx="82" cy="48" r="22" fill="#0A1D30" stroke="#D4A94D" stroke-width="3"/>
+  </g>
+  <!-- Dimension witness lines & EQ locks -->
+  <g stroke="#EFE7D5" stroke-width="2">
+    <line x1="275" y1="115" x2="685" y2="115"/>
+    <line x1="275" y1="103" x2="275" y2="127"/>
+    <line x1="685" y1="103" x2="685" y2="127"/>
+    <rect x="444" y="99" width="72" height="32" rx="8" fill="#D4A94D" stroke="#0A1D30"/>
+  </g>
+  <g stroke="#D4A94D" stroke-opacity="0.45" stroke-width="2" fill="none">
+    <path d="M36 72 V36 H72"/><path d="M924 72 V36 H888"/>
+    <path d="M36 528 V564 H72"/><path d="M924 528 V564 H888"/>
+  </g>
 </svg>
