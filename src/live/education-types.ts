@@ -3,12 +3,16 @@ export interface CourseLead {
   consent: boolean; optedOut: boolean; status: 'new' | 'contacted' | 'interested' | 'lost'; note: string;
   requests: number; enrolled: boolean; accountId: string; revision: string; createdAt: string; updatedAt: string;
 }
+export interface BrochureRecipient {
+  name: string; email: string; phone?: string; qualification?: string; requestKey?: string; requestedAt?: string;
+}
 export interface CourseBrochure {
   id:string; title:string; description:string; category:string; instructor:string; schedule:string; fee:number;
   brand:import('./branding-types').Branding; price:import('./experience-types').PriceQuote;
   page:{level:string;duration:string;audience:string;outcomes:string[];requirements:string[]};
   modules:{id:string;title:string;summary:string;objectives:string[];lessons:{title:string;duration:string}[]}[];
   batches:{name:string;startsAt:string;deadline:string;seatsLeft:number}[];
+  recipient?:BrochureRecipient;
 }
 export interface LearningResource {
   id: string; courseId: string; courseTitle: string; scope: 'course' | 'module' | 'lesson'; moduleId: string | null;
