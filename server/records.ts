@@ -9,7 +9,7 @@ import { videoPlayback, videoSourceKey } from './video.js';
 import { audit } from './academy-data.js';
 import { studentLiveData } from './live-classes.js';
 import { activeCourseAccess } from './access-controls.js';
-import { moduleAccess } from './learning-access.js';
+import { lessonAccess, moduleAccess } from './learning-access.js';
 
 const courseFields = `id, title, description, category, instructor, schedule, fee, published,
   COALESCE((SELECT paused FROM course_controls WHERE course_id = courses.id), 0) AS paused,
@@ -59,17 +59,18 @@ export async function courseDetails(db: Database, course: CourseSummary, include
     ...course,
     modules: await Promise.all(modules.map(async module => {
       const release=studentId?await moduleAccess(db,studentId,module.id):{unlocked:true,reason:'',releaseAt:''};
+      const lessonRows = await db.prepare(`SELECT id, title, duration, description, source_url AS sourceUrl, file_name AS fileName
+        FROM lessons WHERE module_id = ? ORDER BY position`).all(module.id) as LessonRow[];
       return ({
       ...module,
       ...release,
-      lessons: (await db.prepare(`SELECT id, title, duration, description, source_url AS sourceUrl, file_name AS fileName
-        FROM lessons WHERE module_id = ? ORDER BY position`).all(module.id) as LessonRow[])
-        .map(({ sourceUrl, fileName, ...lesson }) => {
-          const playback: Lesson['playback'] = fileName ? { kind: 'video', url: `/api/lessons/${lesson.id}/video` } : videoPlayback(sourceUrl);
-          if (playback.provider === 'microsoft') playback.url = `/api/lessons/${lesson.id}/video`;
-          if (!includeSources) delete playback.source;
-          return { ...lesson, mediaKey: videoSourceKey(sourceUrl, fileName), playback:release.unlocked?playback:{kind:'link' as const,url:''},locked:!release.unlocked,lockReason:release.reason };
-        }),
+      lessons: await Promise.all(lessonRows.map(async ({ sourceUrl, fileName, ...lesson }) => {
+        const lRelease = studentId ? await lessonAccess(db, studentId, lesson.id) : { unlocked: true, reason: '', releaseAt: '' };
+        const playback: Lesson['playback'] = fileName ? { kind: 'video', url: `/api/lessons/${lesson.id}/video` } : videoPlayback(sourceUrl);
+        if (playback.provider === 'microsoft') playback.url = `/api/lessons/${lesson.id}/video`;
+        if (!includeSources) delete playback.source;
+        return { ...lesson, mediaKey: videoSourceKey(sourceUrl, fileName), playback: lRelease.unlocked ? playback : { kind: 'link' as const, url: '' }, locked: !lRelease.unlocked, lockReason: lRelease.reason, releaseAt: lRelease.releaseAt };
+      })),
     });})),
     resources: links.filter(link => link.kind === 'resource').map(({ id, title, url }) => ({ id, title, url })),
     sessions: [],

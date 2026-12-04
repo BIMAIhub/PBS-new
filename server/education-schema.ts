@@ -85,4 +85,9 @@ CREATE TABLE IF NOT EXISTS quiz_attempts (
   UNIQUE(account_id,request_key)
 );
 CREATE INDEX IF NOT EXISTS quiz_attempts_account ON quiz_attempts(account_id,quiz_id,started_at);
+CREATE TABLE IF NOT EXISTS lesson_releases (
+  lesson_id TEXT NOT NULL REFERENCES lessons(id) ON DELETE CASCADE, batch_id TEXT NOT NULL DEFAULT '',
+  mode TEXT NOT NULL DEFAULT 'open', release_at TEXT NOT NULL DEFAULT '', class_id TEXT NOT NULL DEFAULT '',
+  released INTEGER NOT NULL DEFAULT 0, revision TEXT NOT NULL, PRIMARY KEY(lesson_id,batch_id)
+);
 `;

@@ -34,6 +34,22 @@ export function CourseForm({ course, onClose, onSaved }: FormProps & { course?: 
   </DialogForm>;
 }
 
+export function DuplicateCourseForm({ course, onClose, onSaved }: FormProps & { course: Course }) {
+  const defaultTitle = `${course.title} (Copy)`.slice(0, 160);
+  const videoCount = course.modules.reduce((sum, mod) => sum + mod.lessons.length, 0);
+  return <DialogForm title="Duplicate full course" detail={course.title} submit="Duplicate course" onClose={onClose}
+    onSubmit={async form => {
+      await send(`/admin/courses/${course.id}/duplicate`, { title: value(form, 'title') });
+      await onSaved();
+    }}>
+    <Input label="New course title" name="title" defaultValue={defaultTitle} maxLength={160} required />
+    <div className="pbs-inset">
+      <p><strong>Included in the copy:</strong> Course details, public course page, {course.modules.length} {course.modules.length === 1 ? 'module' : 'modules'}, {videoCount} {videoCount === 1 ? 'video' : 'videos'}, default module &amp; video release rules, practice resources, assignments, MCQ tests, final assessment and course certificate design.</p>
+      <p className="pbs-muted"><strong>Kept separate:</strong> Student enrollments, payments, batches, live sessions, submissions, watch progress and issued certificates are not copied. The duplicate starts as a Draft so you can review it before publishing.</p>
+    </div>
+  </DialogForm>;
+}
+
 export function ModuleForm({ course, module, onClose, onSaved }: FormProps & { course: Course; module?: Module }) {
   return <DialogForm title={module ? 'Edit module' : 'Add a module'} detail={course.title} submit={module ? 'Save module' : 'Add module'} onClose={onClose}
     onSubmit={async form => { await send(`/admin/courses/${course.id}/modules${module ? `/${module.id}` : ''}`, { title: value(form, 'title'), ...(module ? { expectedTitle: module.title } : {}) }, module ? 'PATCH' : 'POST'); await onSaved(); }}>
@@ -231,5 +247,31 @@ export function RecordPaymentForm({ enrollment, onClose, onSaved }: {
       defaultValue={enrollment.requestedPayment ? enrollment.requestedPayment / 100 : ''} required />
     <PaymentDetails reference={enrollment.reference} />
     <label className="pbs-check"><input type="checkbox" name="verified" required /> I verified that PBS received this payment.</label>
+  </DialogForm>;
+}
+
+export function EditAgreedFeeForm({ enrollment, onClose, onSaved }: {
+  enrollment: Enrollment; onClose: () => void; onSaved: () => Promise<void>;
+}) {
+  const [feeInput, setFeeInput] = useState((enrollment.total / 100).toFixed(2));
+  const parsedPaise = Math.round(Number(feeInput) * 100);
+  const validNumber = feeInput.trim() !== '' && Number.isFinite(parsedPaise) && parsedPaise >= 0;
+  const nextBalance = validNumber ? parsedPaise - enrollment.paid : enrollment.total - enrollment.paid;
+  return <DialogForm title="Update agreed fee" detail={`${enrollment.studentName} · ${enrollment.courseTitle}`} submit="Save agreed fee" onClose={onClose}
+    onSubmit={async form => {
+      await send(`/admin/enrollments/${enrollment.id}/fee`, {
+        total: paise(form, 'total'),
+        expectedTotal: enrollment.total,
+        reason: value(form, 'reason'),
+      }, 'PATCH');
+      await onSaved();
+    }}>
+    <div className="pbs-inset">
+      <p className="pbs-muted">Current agreed fee <strong>{money(enrollment.total)}</strong> · Verified paid <strong>{money(enrollment.paid)}</strong> · Current balance <strong>{money(enrollment.total - enrollment.paid)}</strong></p>
+      {validNumber && <p className="pbs-muted">New outstanding balance: <strong>{nextBalance < 0 ? 'Below verified payments' : money(nextBalance)}</strong></p>}
+    </div>
+    <Input label="New agreed fee (₹)" name="total" type="number" step=".01" min={(enrollment.paid / 100).toFixed(2)} value={feeInput} onChange={event => setFeeInput(event.target.value)} required />
+    <Field label="Reason for update (optional)" note="Recorded in the academy activity log."><textarea name="reason" rows={3} maxLength={500} placeholder="e.g. Discount applied, revised installment agreement or fee adjustment" /></Field>
+    <p className="pbs-muted pbs-small">Previously issued payment receipts keep their original snapshot. The student’s balance, fee statement and payment ledger update immediately.</p>
   </DialogForm>;
 }

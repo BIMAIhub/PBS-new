@@ -84,7 +84,7 @@ export function Classroom({ course, completed, onClose, onCompletion, onAssessme
           <div className="pbs-player-toolbar"><span>{focusMode ? 'Focus mode' : 'Lesson player'}</span><div><Button quiet onClick={() => setFocusMode(current => !current)}>{focusMode ? <PanelRightOpen size={17} /> : <PanelRightClose size={17} />}{focusMode ? 'Exit focus' : 'Focus mode'}</Button><Button quiet onClick={() => void toggleFullscreen()}>{fullscreen ? <Minimize size={17} /> : <Maximize size={17} />}Fullscreen</Button></div></div>
           <div className="pbs-player" ref={player}>
             {studentId && <span className="pbs-player-watermark">PBS · {studentId}</span>}
-            {!active?<div className="pbs-playback-error"><LockKeyhole/><h3>Your next module opens with your live session</h3><p>See the module schedule and check Live sessions for the next class.</p></div>:!playback.ready ? <p className="pbs-playback-loading" role="status">Restoring your saved place…</p> : active && <LessonPlayer key={`${active.id}:${active.mediaKey || ''}`} lesson={active} videoRef={video} trackViewing={Boolean(studentId)} onComplete={()=>{if(onCompletion&&!completed.has(active.id))void onCompletion(active,true).catch(e=>setError(messageFrom(e)));}}
+            {!active?<div className="pbs-playback-error"><LockKeyhole/><h3>Your next lesson is currently locked</h3><p>Check the release schedule on the right or Live sessions for the next class.</p></div>:!playback.ready ? <p className="pbs-playback-loading" role="status">Restoring your saved place…</p> : active && <LessonPlayer key={`${active.id}:${active.mediaKey || ''}`} lesson={active} videoRef={video} trackViewing={Boolean(studentId)} onComplete={()=>{if(onCompletion&&!completed.has(active.id))void onCompletion(active,true).catch(e=>setError(messageFrom(e)));}}
               initialPosition={playback.positions[active.id]?.position || 0} onSnapshot={(position, duration, immediate) => playback.snapshot(active, position, duration, immediate)} />}
           </div>
           {studentId && <p className="pbs-playback-save" role="status">{playback.status || 'Your place saves as you watch and when you pause.'}</p>}
@@ -133,12 +133,20 @@ export function Classroom({ course, completed, onClose, onCompletion, onAssessme
             return <details key={`${module.id}-${Boolean(term)}`} open={Boolean(term) || module.lessons.some(lesson => lesson.id === active?.id)}>
               <summary><span className="pbs-module-index">{module.unlocked===false?<LockKeyhole size={15}/>:String(index + 1).padStart(2, '0')}</span><strong>{module.title}</strong><ChevronDown size={16} /></summary>
               {module.unlocked===false&&<p className="pbs-module-lock-note">{module.reason}{module.releaseAt?` ${new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short'}).format(new Date(module.releaseAt))}`:''}</p>}
-              {matches.length ? matches.map(lesson => <button className="pbs-lesson-row" key={lesson.id} type="button"
-                aria-current={lesson.id === active?.id ? 'true' : undefined}
-                disabled={!playback.ready||lesson.locked} onClick={() => chooseLesson(lesson.id)}>
-                {lesson.locked?<LockKeyhole size={16}/>:completed.has(lesson.id) ? <Check size={16} /> : <Play size={16} />}
-                <span>{lesson.title}</span><small>{lesson.duration}</small>
-              </button>) : <p className="pbs-muted">No lessons in this module.</p>}
+              {matches.length ? matches.map(lesson => {
+                const lessonLockNote = lesson.locked ? `${lesson.lockReason || ''}${lesson.releaseAt ? ` ${new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(lesson.releaseAt))}` : ''}`.trim() : '';
+                const showLessonNote = Boolean(lesson.locked && lessonLockNote && (module.unlocked !== false || lesson.lockReason !== module.reason || lesson.releaseAt !== module.releaseAt));
+                return <div key={lesson.id}>
+                  <button className="pbs-lesson-row" type="button"
+                    title={lessonLockNote || undefined}
+                    aria-current={lesson.id === active?.id ? 'true' : undefined}
+                    disabled={!playback.ready||lesson.locked} onClick={() => chooseLesson(lesson.id)}>
+                    {lesson.locked?<LockKeyhole size={16}/>:completed.has(lesson.id) ? <Check size={16} /> : <Play size={16} />}
+                    <span>{lesson.title}</span><small>{lesson.duration}</small>
+                  </button>
+                  {showLessonNote && <p className="pbs-module-lock-note">{lessonLockNote}</p>}
+                </div>;
+              }) : <p className="pbs-muted">No lessons in this module.</p>}
             </details>;
           })}
           {course.assessmentAvailable && onAssessment && <div className="pbs-assessment-link">

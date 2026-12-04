@@ -33,7 +33,13 @@ export function mountBatches(app:Express,db:WritableDatabase){
     const admin=await requireAccount(db,req,'admin');await transaction(db,async tx=>{const e=await tx.prepare('SELECT course_id FROM enrollments WHERE id=?').get(req.params.id);if(!e)throw notFound('This enrollment is unavailable.');await assignEnrollmentBatch(tx,req.params.id,field(req.body?.batchId,'batch',80),String(e.course_id),true);await audit(tx,admin.id,'Enrollment batch updated',req.params.id,String(req.body.batchId));});res.status(204).end();
   }));
   app.get('/api/admin/courses/:id/releases',route(async(req,res)=>{
-    await requireAccount(db,req,'admin');res.json({rules:await db.prepare(`SELECT r.module_id AS moduleId,r.batch_id AS batchId,r.mode,r.release_at AS releaseAt,r.class_id AS classId,r.released,r.revision FROM module_releases r JOIN modules m ON m.id=r.module_id WHERE m.course_id=?`).all(req.params.id),sessions:await db.prepare(`SELECT l.id,l.title,l.starts_at AS startsAt,l.ends_at AS endsAt,l.status,COALESCE(b.batch_id,'') AS batchId,COALESCE(c.completed_at,'') AS completedAt FROM live_classes l LEFT JOIN live_class_batches b ON b.class_id=l.id LEFT JOIN class_completion c ON c.class_id=l.id WHERE l.course_id=? ORDER BY l.starts_at`).all(req.params.id)});
+    await requireAccount(db,req,'admin');
+    const [rules,lessonRules,sessions]=await Promise.all([
+      db.prepare(`SELECT r.module_id AS moduleId,r.batch_id AS batchId,r.mode,r.release_at AS releaseAt,r.class_id AS classId,r.released,r.revision FROM module_releases r JOIN modules m ON m.id=r.module_id WHERE m.course_id=?`).all(req.params.id),
+      db.prepare(`SELECT r.lesson_id AS lessonId,r.batch_id AS batchId,r.mode,r.release_at AS releaseAt,r.class_id AS classId,r.released,r.revision FROM lesson_releases r JOIN lessons l ON l.id=r.lesson_id JOIN modules m ON m.id=l.module_id WHERE m.course_id=?`).all(req.params.id),
+      db.prepare(`SELECT l.id,l.title,l.starts_at AS startsAt,l.ends_at AS endsAt,l.status,COALESCE(b.batch_id,'') AS batchId,COALESCE(c.completed_at,'') AS completedAt FROM live_classes l LEFT JOIN live_class_batches b ON b.class_id=l.id LEFT JOIN class_completion c ON c.class_id=l.id WHERE l.course_id=? ORDER BY l.starts_at`).all(req.params.id),
+    ]);
+    res.json({rules,lessonRules,sessions});
   }));
   app.put('/api/admin/modules/:id/release',route(async(req,res)=>{
     const admin=await requireAccount(db,req,'admin'),batchId=field(req.body?.batchId,'batch',80,false),mode=field(req.body?.mode,'release mode',20),classId=field(req.body?.classId,'live session',80,false),at=field(req.body?.releaseAt,'release time',50,false);
@@ -45,6 +51,18 @@ export function mountBatches(app:Express,db:WritableDatabase){
       const prior=await tx.prepare('SELECT revision FROM module_releases WHERE module_id=? AND batch_id=?').get(req.params.id,batchId);if(String(prior?.revision||'')!==String(req.body?.revision||''))throw conflict('This release rule changed. Refresh and try again.');
       if(mode==='inherit'){await tx.prepare('DELETE FROM module_releases WHERE module_id=? AND batch_id=?').run(req.params.id,batchId);await audit(tx,admin.id,'Module release inherits course defaults',req.params.id,batchId);return;}
       await tx.prepare('INSERT INTO module_releases VALUES (?,?,?,?,?,?,?) ON CONFLICT(module_id,batch_id) DO UPDATE SET mode=excluded.mode,release_at=excluded.release_at,class_id=excluded.class_id,released=excluded.released,revision=excluded.revision').run(req.params.id,batchId,mode,mode==='at'?new Date(at).toISOString():'',mode.startsWith('session')?classId:'',Number(req.body?.released===true),makeId());await audit(tx,admin.id,'Module release saved',req.params.id,mode);
+    });res.status(204).end();
+  }));
+  app.put('/api/admin/lessons/:id/release',route(async(req,res)=>{
+    const admin=await requireAccount(db,req,'admin'),batchId=field(req.body?.batchId,'batch',80,false),mode=field(req.body?.mode,'release mode',20),classId=field(req.body?.classId,'live session',80,false),at=field(req.body?.releaseAt,'release time',50,false);
+    if(!['open','at','session','session_end','manual','inherit'].includes(mode)||mode==='at'&&!Number.isFinite(Date.parse(at)))throw badRequest('Choose a valid video release rule.');
+    await transaction(db,async tx=>{
+      const lesson=await tx.prepare('SELECT l.id,m.course_id FROM lessons l JOIN modules m ON m.id=l.module_id WHERE l.id=?').get(req.params.id);if(!lesson)throw notFound('This video is unavailable.');
+      if(batchId&&!await tx.prepare('SELECT 1 FROM course_batches WHERE id=? AND course_id=?').get(batchId,lesson.course_id))throw badRequest('Choose a batch in this course.');
+      if(mode.startsWith('session')){const s=await tx.prepare('SELECT l.course_id,COALESCE(b.batch_id,?) AS batch_id FROM live_classes l LEFT JOIN live_class_batches b ON b.class_id=l.id WHERE l.id=?').get(batchId,classId);if(!s||s.course_id!==lesson.course_id||s.batch_id!==batchId)throw badRequest('Choose a live session for this course and batch.');}
+      const prior=await tx.prepare('SELECT revision FROM lesson_releases WHERE lesson_id=? AND batch_id=?').get(req.params.id,batchId);if(String(prior?.revision||'')!==String(req.body?.revision||''))throw conflict('This video release rule changed. Refresh and try again.');
+      if(mode==='inherit'){await tx.prepare('DELETE FROM lesson_releases WHERE lesson_id=? AND batch_id=?').run(req.params.id,batchId);await audit(tx,admin.id,'Video release follows default rule',req.params.id,batchId||'module');return;}
+      await tx.prepare('INSERT INTO lesson_releases VALUES (?,?,?,?,?,?,?) ON CONFLICT(lesson_id,batch_id) DO UPDATE SET mode=excluded.mode,release_at=excluded.release_at,class_id=excluded.class_id,released=excluded.released,revision=excluded.revision').run(req.params.id,batchId,mode,mode==='at'?new Date(at).toISOString():'',mode.startsWith('session')?classId:'',Number(req.body?.released===true),makeId());await audit(tx,admin.id,'Video release saved',req.params.id,mode);
     });res.status(204).end();
   }));
   app.put('/api/admin/live-classes/:id/batch',route(async(req,res)=>{

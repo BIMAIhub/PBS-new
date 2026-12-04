@@ -3,7 +3,7 @@ import { requireAccount } from './auth.js';
 import { type Database, type WritableDatabase, makeId, now, transaction } from './database.js';
 import { audit } from './academy-data.js';
 import { hasCourseAccess } from './records.js';
-import { moduleAccess } from './learning-access.js';
+import { lessonAccess, moduleAccess } from './learning-access.js';
 import { badRequest, conflict, field, notFound, route } from './http.js';
 import { httpsLink } from './inputs.js';
 import { fileDownloadLocation, learningFileExtensions } from './learning-files.js';
@@ -31,12 +31,14 @@ export async function educationAccess(db: Database, account: Pick<Account,'id'|'
   if (!await hasCourseAccess(db,account,row.courseId)) return {available:false,reason:'Approved, active course access is required.'};
   if (row.scope==='course') return {available:true,reason:''};
   if (row.scope==='module'&&!row.moduleId || row.scope==='lesson'&&!row.lessonId) return {available:false,reason:'This module or video has been removed.'};
-  let moduleId=row.moduleId;
   if(row.scope==='lesson'){
     const lesson=await db.prepare('SELECT l.module_id,m.course_id FROM lessons l JOIN modules m ON m.id=l.module_id WHERE l.id=?').get(row.lessonId);
-    if(!lesson||lesson.course_id!==row.courseId)return {available:false,reason:'This video is no longer part of the course.'};moduleId=String(lesson.module_id);
-  }else if(!await db.prepare('SELECT 1 FROM modules WHERE id=? AND course_id=?').get(moduleId,row.courseId))return {available:false,reason:'This module is no longer part of the course.'};
-  const access=await moduleAccess(db,account.id,moduleId);
+    if(!lesson||lesson.course_id!==row.courseId)return {available:false,reason:'This video is no longer part of the course.'};
+    const access=await lessonAccess(db,account.id,row.lessonId!);
+    return {available:access.unlocked,reason:access.reason};
+  }
+  if(!await db.prepare('SELECT 1 FROM modules WHERE id=? AND course_id=?').get(row.moduleId,row.courseId))return {available:false,reason:'This module is no longer part of the course.'};
+  const access=await moduleAccess(db,account.id,row.moduleId!);
   return {available:access.unlocked,reason:access.reason};
 }
 export async function learningResources(db: Database, account: Pick<Account,'id'|'role'>, courseId='') {

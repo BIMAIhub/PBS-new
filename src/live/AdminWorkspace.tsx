@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import {
-  ArrowDownToLine, ArrowRight, BookOpen, BriefcaseBusiness, CircleHelp, ClipboardList,
+  ArrowDownToLine, ArrowRight, BookOpen, BriefcaseBusiness, CircleHelp, ClipboardList, Copy,
   Activity, Award, CalendarDays, Cloud, FilePenLine, Mail, Megaphone, Paintbrush, Smartphone, Tag, Trash2, LayoutDashboard, CreditCard, FileText, IndianRupee, KeyRound, LogOut, MessageSquare, Plus, Search, UserRound, Users, Video
 } from 'lucide-react';
 import { PortalDialog } from '../components/student-dashboard/PortalUI';
 import { WorkspaceChrome, type WorkspaceNavGroup } from '../components/student-dashboard/WorkspaceChrome';
 import { AdminProfileForm, HelpDialog, MessageForm, MessagesPanel, PasswordForm } from './AccountForms';
 import {
-  AssessmentForm, CourseForm, CourseLinkForm, EnrollStudentForm, ModuleForm, RecordPaymentForm, ReviewEnrollmentForm,
+  AssessmentForm, CourseForm, CourseLinkForm, DuplicateCourseForm, EditAgreedFeeForm, EnrollStudentForm, ModuleForm, RecordPaymentForm, ReviewEnrollmentForm,
   TemporaryAccess, VideoForm, type CreatedStudent
 } from './AdminForms';
 import { Classroom } from './Classroom';
@@ -77,6 +77,7 @@ const groups: WorkspaceNavGroup<Page>[] = [
 type Dialog = AccessControlDialog
   | { kind: 'payment-settings' }
   | { kind: 'course'; course?: Course }
+  | { kind: 'duplicate-course'; course: Course }
   | { kind: 'assessment' | 'preview'; course: Course }
   | { kind: 'module'; course: Course; module?: Module }
   | { kind: 'delete-module'; course: Course; module: Module }
@@ -85,7 +86,7 @@ type Dialog = AccessControlDialog
   | { kind: 'link'; course: Course; type: 'session' | 'resource' }
   | { kind: 'enroll'; student?: StudentRecord; courseId?: string; lead?:CourseLead }
   | { kind: 'record' | 'edit-student' | 'reset' | 'placement'; student: StudentRecord }
-  | { kind: 'review' | 'payment' | 'reject-payment'; enrollment: Enrollment }
+  | { kind: 'review' | 'payment' | 'reject-payment' | 'edit-fee'; enrollment: Enrollment }
   | { kind: 'document'; document: DocumentInfo }
   | { kind: 'temp'; access: AccessPackage; delivery?: AccessDelivery; receipt?: Receipt }
   | { kind: 'feedback'; assignment: Assignment }
@@ -150,7 +151,9 @@ function CourseManager({ courses, open, onSessions, onChanged,onResources }: { c
       <div className="pbs-actions">
         <Button quiet onClick={() => open({ kind: 'pause-course', course })}>{course.paused ? 'Resume course' : 'Pause course'}</Button>
         <Button disabled={course.paused} onClick={() => open({ kind: 'enroll', courseId: course.id })}>Enroll student</Button>
-        <Button quiet onClick={() => open({ kind: 'course', course })}>Edit course</Button><AdminBrochureButton courseId={course.id}/><Button quiet onClick={()=>onResources(course.id)}>Practice files</Button>
+        <Button quiet onClick={() => open({ kind: 'course', course })}>Edit course</Button>
+        <Button quiet onClick={() => open({ kind: 'duplicate-course', course })}><Copy size={16} /> Duplicate course</Button>
+        <AdminBrochureButton courseId={course.id}/><Button quiet onClick={()=>onResources(course.id)}>Practice files</Button>
         <Button quiet onClick={() => open({ kind: 'module', course })}>Add module</Button>
         <Button disabled={!course.modules.length} onClick={() => open({ kind: 'video', course })}><Video size={18} /> Add video</Button>
         {course.published && <a className="pbs-button pbs-button-outline" href={`/courses/${encodeURIComponent(course.id)}`} target="_blank" rel="noopener noreferrer">View public course page</a>}
@@ -225,9 +228,10 @@ function StudentRecordPanel({ student, open, onClose, onSaved }: { student: Stud
         <h3 className="pbs-subheading">Enrollments</h3>
         {!student.enrollments.length && <p className="pbs-muted">No courses assigned.</p>}
         {student.enrollments.map(enrollment => <div className="pbs-record-row" key={enrollment.id}>
-          <div><strong>{enrollment.courseTitle}</strong><p className="pbs-muted">{money(enrollment.paid)} received · {money(enrollment.total - enrollment.paid)} outstanding</p><p className="pbs-muted">Applied {dateLabel(enrollment.submittedAt)}{enrollment.approvedAt ? ` · Approved ${dateLabel(enrollment.approvedAt)}` : ''}</p></div>
+          <div><strong>{enrollment.courseTitle}</strong><p className="pbs-muted">Agreed fee {money(enrollment.total)} · {money(enrollment.paid)} received · {money(enrollment.total - enrollment.paid)} outstanding</p><p className="pbs-muted">Applied {dateLabel(enrollment.submittedAt)}{enrollment.approvedAt ? ` · Approved ${dateLabel(enrollment.approvedAt)}` : ''}</p></div>
           <div className="pbs-actions"><Status value={enrollment.status} />{Boolean(enrollment.accessPaused || enrollment.coursePaused) && <Status value="Access paused" />}
             {enrollment.status === 'pending' && <Button onClick={() => open({ kind: 'review', enrollment })}>Review application</Button>}
+            {enrollment.status !== 'rejected' && <Button quiet onClick={() => open({ kind: 'edit-fee', enrollment })}>Edit agreed fee</Button>}
             {enrollment.status === 'approved' && <Button quiet onClick={() => open({ kind: 'pause-enrollment', enrollment })}>{enrollment.accessPaused ? 'Resume student access' : 'Pause student access'}</Button>}
             {enrollment.status === 'approved' && <Button quiet onClick={() => open({ kind: 'document', document: { kind: 'statement', enrollment, receipts: student.receipts } })}>Fee statement</Button>}
             {enrollment.status === 'approved' && <Button quiet onClick={() => open({ kind: 'document', document: { kind: 'letter', account: student, enrollment } })}>Bonafide letter</Button>}
@@ -346,6 +350,7 @@ export function AdminWorkspace({ account, onAccount, onSignOut }: {
     {dialog && ['student-status', 'delete-student', 'archive-student', 'restore-student', 'pause-course', 'pause-enrollment'].includes(dialog.kind) && <AccessControlForm control={dialog as AccessControlDialog} onClose={close} onSaved={saved} />}
     {dialog?.kind === 'payment-settings' && academy.data && <PaymentSettingsForm payment={academy.data.payment} onClose={close} onSaved={() => saved('Student payment destination saved.')} />}
     {dialog?.kind === 'course' && <CourseForm course={dialog.course} onClose={close} onSaved={() => { navigate('courses'); return saved('Course saved.'); }} />}
+    {dialog?.kind === 'duplicate-course' && <DuplicateCourseForm course={dialog.course} onClose={close} onSaved={() => saved('Course duplicated as Draft.')} />}
     {dialog?.kind === 'module' && <ModuleForm course={dialog.course} module={dialog.module} onClose={close} onSaved={() => saved(dialog.module ? 'Module updated.' : 'Module added.')} />}
     {dialog?.kind === 'delete-module' && <DeleteModuleForm course={dialog.course} module={dialog.module} onClose={close} onSaved={() => saved('Module and its video lessons deleted.')} />}
     {dialog?.kind === 'move-video' && <MoveVideoForm course={dialog.course} module={dialog.module} lesson={dialog.lesson} onClose={close} onSaved={() => saved('Video moved.')} />}
@@ -362,6 +367,7 @@ export function AdminWorkspace({ account, onAccount, onSignOut }: {
     {dialog?.kind === 'payment' && <RecordPaymentForm enrollment={dialog.enrollment} onClose={close} onSaved={async receipt => {
       await refreshAll(); showReceipt(receipt);
     }} />}
+    {dialog?.kind === 'edit-fee' && <EditAgreedFeeForm enrollment={dialog.enrollment} onClose={close} onSaved={() => saved('Agreed fee updated.')} />}
     {dialog?.kind === 'reject-payment' && <DialogForm title="Decline payment reference" detail={dialog.enrollment.reference}
       onClose={close} submit="Decline reference" onSubmit={async form => {
         await send(`/admin/enrollments/${dialog.enrollment.id}/reject-payment`, { notes: value(form, 'notes') });

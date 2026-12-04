@@ -40,6 +40,7 @@ export interface Lesson {
   mediaKey?: string;
   locked?: boolean;
   lockReason?: string;
+  releaseAt?: string;
   playback: { kind: 'video' | 'embed' | 'link'; url: string; source?: string; provider?: 'microsoft' };
 }
 
