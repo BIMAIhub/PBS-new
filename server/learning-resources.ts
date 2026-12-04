@@ -6,7 +6,7 @@ import { hasCourseAccess } from './records.js';
 import { lessonAccess, moduleAccess } from './learning-access.js';
 import { badRequest, conflict, field, notFound, route } from './http.js';
 import { httpsLink } from './inputs.js';
-import { fileDownloadLocation, learningFileExtensions } from './learning-files.js';
+import { fileDownloadLocation } from './learning-files.js';
 import type { Account } from '../src/live/types.js';
 import type { LearningResource } from '../src/live/education-types.js';
 
@@ -70,12 +70,9 @@ export function mountLearningResources(app:Express,db:WritableDatabase) {
     const admin=await requireAccount(db,req,'admin'), scope=await educationScope(db,req.body||{}), id=field(req.body?.id,'resource ID',80,false)||makeId();
     const title=field(req.body?.title,'resource title',180),description=field(req.body?.description,'resource description',2500,false),kind=field(req.body?.kind,'resource type',20);
     if (!['model','document','reference'].includes(kind)) throw badRequest('Choose a model, document or reference.');
-    const fileId=field(req.body?.fileId,'uploaded file',80,false),url=fileId?'':httpsLink(req.body?.url,'download link');
+    const fileId=field(req.body?.fileId,'uploaded file',80,false),url=fileId?'':httpsLink(req.body?.url,'resource link');
     if (fileId) {
-      if (!await db.prepare("SELECT 1 FROM academy_files WHERE id=? AND kind='resource' AND course_id=? AND completed_at<>''").get(fileId,scope.courseId)) throw badRequest('Upload a practice file to this course first.');
-    } else {
-      const extension=new URL(url).pathname.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase();
-      if (!extension||!learningFileExtensions.includes(extension)) throw badRequest('Use a direct file download link (PDF, ZIP, Revit/model or document), or upload the file to OneDrive.');
+      if (!await db.prepare("SELECT 1 FROM academy_files WHERE id=? AND kind='resource' AND course_id=? AND completed_at<>''").get(fileId,scope.courseId)) throw badRequest('This uploaded file is no longer available. Paste a resource link instead.');
     }
     await transaction(db,async tx=>{
       const existing=await tx.prepare('SELECT revision,course_id FROM learning_resources WHERE id=?').get(id);
