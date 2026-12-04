@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import {
   ArrowDownToLine, ArrowRight, BookOpen, BriefcaseBusiness, CircleHelp, ClipboardList, Copy,
-  Activity, Award, CalendarDays, Cloud, FilePenLine, Mail, Megaphone, Paintbrush, Smartphone, Tag, Trash2, LayoutDashboard, CreditCard, FileText, IndianRupee, KeyRound, LogOut, MessageSquare, Plus, Search, UserRound, Users, Video
+  Activity, Award, CalendarDays, Cloud, FilePenLine, Mail, Megaphone, Paintbrush, Pencil, Smartphone, Tag, Trash2, LayoutDashboard, CreditCard, FileText, IndianRupee, KeyRound, LogOut, MessageSquare, Plus, Search, UserRound, Users, Video
 } from 'lucide-react';
 import { PortalDialog } from '../components/student-dashboard/PortalUI';
 import { WorkspaceChrome, type WorkspaceNavGroup } from '../components/student-dashboard/WorkspaceChrome';
 import { AdminProfileForm, HelpDialog, MessageForm, MessagesPanel, PasswordForm } from './AccountForms';
 import {
-  AssessmentForm, CourseForm, CourseLinkForm, DuplicateCourseForm, EditAgreedFeeForm, EnrollStudentForm, ModuleForm, RecordPaymentForm, ReviewEnrollmentForm,
+  AssessmentForm, CourseForm, CourseLinkForm, DeleteCourseLinkForm, DuplicateCourseForm, EditAgreedFeeForm, EnrollStudentForm, ModuleForm, RecordPaymentForm, ReviewEnrollmentForm,
   TemporaryAccess, VideoForm, type CreatedStudent
 } from './AdminForms';
 import { Classroom } from './Classroom';
@@ -37,7 +37,7 @@ import { initialWorkspacePage, MobileAppPage } from './MobileApp';
 import { BrandingAdmin } from './BrandingAdmin';
 import { LiveClassesAdmin } from './LiveClassesAdmin';
 import type { AdminAcademyData } from './academy-types';
-import type { Account, AdminWorkspaceData, Assignment, Course, Enrollment, Lesson, Module, Receipt, StudentRecord } from './types';
+import type { Account, AdminWorkspaceData, Assignment, Course, CourseResource, Enrollment, Lesson, Module, Receipt, StudentRecord } from './types';
 import { Button, dateLabel, dateTimeLabel, DialogForm, Empty, ExternalLink, Field, FormError, Input, money, Panel, Status, useApiResource, value } from './ui';
 
 type Page = 'leads' | 'past-students' | 'resources' | 'overview' | 'students' | 'courses' | 'sessions' | 'enrollments' | 'payments' | 'projects' | 'placements' | 'messages' | 'certificates' | 'integrations' | 'activity' | 'offers' | 'curriculum' | 'branding' | 'course-feedback' | 'mail' | 'batches' | 'notices' | 'data-reset' | 'mobile-app';
@@ -83,7 +83,8 @@ type Dialog = AccessControlDialog
   | { kind: 'delete-module'; course: Course; module: Module }
   | { kind: 'move-video' | 'remove-video'; course: Course; module: Module; lesson: Lesson }
   | { kind: 'video'; course: Course; moduleId?: string; lesson?: Lesson }
-  | { kind: 'link'; course: Course; type: 'session' | 'resource' }
+  | { kind: 'link'; course: Course; type: 'session' | 'resource'; resource?: CourseResource }
+  | { kind: 'delete-link'; course: Course; resource: CourseResource }
   | { kind: 'enroll'; student?: StudentRecord; courseId?: string; lead?:CourseLead }
   | { kind: 'record' | 'edit-student' | 'reset' | 'placement'; student: StudentRecord }
   | { kind: 'review' | 'payment' | 'reject-payment' | 'edit-fee'; enrollment: Enrollment }
@@ -175,8 +176,14 @@ function CourseManager({ courses, open, onSessions, onChanged,onResources }: { c
             <Button quiet onClick={() => open({ kind: 'assessment', course })}>{course.assessmentAvailable ? 'Edit assessment' : 'Add assessment'}</Button>
             <Button quiet disabled={!course.modules.some(module => module.lessons.length)} onClick={() => open({ kind: 'preview', course })}>Preview classroom</Button>
           </div>
-          {(course.resources.length > 0 || course.sessions.length > 0) && <div className="pbs-inset">
-            {course.resources.map(resource => <p key={resource.id}><ExternalLink href={resource.url}>{resource.title}</ExternalLink></p>)}
+          {(course.resources.length > 0 || course.sessions.length > 0) && <div className="pbs-inset pbs-live-stack">
+            {course.resources.map(resource => <div className="pbs-section-top" key={resource.id}>
+              <ExternalLink href={resource.url}>{resource.title}</ExternalLink>
+              <div className="pbs-actions">
+                <button type="button" className="pbs-text-button" onClick={() => open({ kind: 'link', course, type: 'resource', resource })}><Pencil size={14} /> Edit</button>
+                <button type="button" className="pbs-text-button" onClick={() => open({ kind: 'delete-link', course, resource })}><Trash2 size={14} /> Delete</button>
+              </div>
+            </div>)}
           </div>}
         </div>
       </details>
@@ -356,7 +363,8 @@ export function AdminWorkspace({ account, onAccount, onSignOut }: {
     {dialog?.kind === 'move-video' && <MoveVideoForm course={dialog.course} module={dialog.module} lesson={dialog.lesson} onClose={close} onSaved={() => saved('Video moved.')} />}
     {dialog?.kind === 'remove-video' && <RemoveVideoForm course={dialog.course} module={dialog.module} lesson={dialog.lesson} onClose={close} onSaved={() => saved('Video removed from the course.')} />}
     {dialog?.kind === 'video' && <VideoForm course={dialog.course} moduleId={dialog.moduleId} lesson={dialog.lesson} onClose={close} onSaved={() => saved(dialog.lesson ? 'Video lesson updated.' : 'Video lesson added.')} />}
-    {dialog?.kind === 'link' && <CourseLinkForm course={dialog.course} kind={dialog.type} onClose={close} onSaved={() => saved('Course materials saved.')} />}
+    {dialog?.kind === 'link' && <CourseLinkForm course={dialog.course} kind={dialog.type} resource={dialog.resource} onClose={close} onSaved={() => saved(dialog.resource ? 'Course resource updated.' : 'Course materials saved.')} />}
+    {dialog?.kind === 'delete-link' && <DeleteCourseLinkForm course={dialog.course} resource={dialog.resource} onClose={close} onSaved={() => saved('Course resource deleted.')} />}
     {dialog?.kind === 'assessment' && <AssessmentForm course={dialog.course} onClose={close} onSaved={() => saved('Assessment published.')} />}
     {dialog?.kind === 'preview' && <Classroom course={dialog.course} completed={new Set()} onClose={close} />}
     {dialog?.kind === 'enroll' && data && <EnrollStudentForm courses={data.courses} student={dialog.student} initialCourseId={dialog.courseId} prefill={dialog.lead} onExisting={enrollment => enrollment.status === 'pending' ? show({ kind: 'review', enrollment }) : show({ kind: 'record', student: data.students.find(item => item.id === enrollment.studentId)! })} onCreateCourse={() => show({ kind: 'course' })} onClose={close} onSaved={enroll} />}

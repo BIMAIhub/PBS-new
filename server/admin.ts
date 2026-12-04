@@ -94,6 +94,33 @@ export function mountAdmin(app: Express, db: WritableDatabase, hosted: boolean) 
     res.status(201).json({ id });
   }));
 
+  app.patch('/api/admin/courses/:id/links/:linkId', route(async (req, res) => {
+    const admin = await requireAccount(db, req, 'admin');
+    await courseById(db, req.params.id);
+    const title = field(req.body?.title, 'resource title', 160);
+    const url = httpsLink(req.body?.url, 'resource link');
+    await transaction(db, async tx => {
+      const existing = await tx.prepare("SELECT id FROM course_links WHERE id = ? AND course_id = ? AND kind = 'resource'").get(req.params.linkId, req.params.id);
+      if (!existing) throw notFound('This course resource is unavailable.');
+      await tx.prepare("UPDATE course_links SET title = ?, url = ? WHERE id = ? AND course_id = ? AND kind = 'resource'")
+        .run(title, url, req.params.linkId, req.params.id);
+      await audit(tx, admin.id, 'Course resource updated', req.params.linkId, title);
+    });
+    res.json({ id: req.params.linkId, title, url });
+  }));
+
+  app.delete('/api/admin/courses/:id/links/:linkId', route(async (req, res) => {
+    const admin = await requireAccount(db, req, 'admin');
+    await courseById(db, req.params.id);
+    await transaction(db, async tx => {
+      const existing = await tx.prepare("SELECT id, title FROM course_links WHERE id = ? AND course_id = ? AND kind = 'resource'").get(req.params.linkId, req.params.id);
+      if (!existing) throw notFound('This course resource is unavailable.');
+      await tx.prepare("DELETE FROM course_links WHERE id = ? AND course_id = ? AND kind = 'resource'").run(req.params.linkId, req.params.id);
+      await audit(tx, admin.id, 'Course resource deleted', req.params.linkId, String(existing.title));
+    });
+    res.status(204).end();
+  }));
+
   app.get('/api/admin/courses/:id/assessment', route(async (req, res) => {
     await requireAccount(db, req, 'admin');
     res.json(await getAssessment(db, req.params.id));

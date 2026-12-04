@@ -6,7 +6,7 @@ import { PortalDialog } from '../components/student-dashboard/PortalUI';
 import { send } from './api';
 import { BatchEnrollmentSelect } from './Batches';
 import { useAdminUploads } from './AdminUploads';
-import type { Account, AssessmentQuestion, Course, Enrollment, Lesson, Module, Receipt, StudentRecord } from './types';
+import type { Account, AssessmentQuestion, Course, CourseResource, Enrollment, Lesson, Module, Receipt, StudentRecord } from './types';
 import { Button, DialogForm, Empty, Field, Input, money, paise, useApiResource, value } from './ui';
 
 type Save = () => Promise<void>;
@@ -93,19 +93,37 @@ export function VideoForm({ course, moduleId, lesson, onClose, onSaved }: FormPr
   </DialogForm>;
 }
 
-export function CourseLinkForm({ course, kind, onClose, onSaved }: FormProps & { course: Course; kind: 'resource' | 'session' }) {
+export function CourseLinkForm({ course, kind, resource, onClose, onSaved }: FormProps & { course: Course; kind: 'resource' | 'session'; resource?: CourseResource }) {
   const session = kind === 'session';
-  return <DialogForm title={session ? 'Schedule a live session' : 'Add a course resource'} detail={course.title} submit="Save" onClose={onClose}
+  const editing = !session && Boolean(resource);
+  return <DialogForm title={session ? 'Schedule a live session' : editing ? 'Edit course resource' : 'Add a course resource'} detail={course.title} submit={editing ? 'Save resource' : 'Save'} onClose={onClose}
     onSubmit={async form => {
-      await send(`/admin/courses/${course.id}/links`, {
-        kind, title: value(form, 'title'), url: value(form, 'url'),
-        startsAt: session ? new Date(value(form, 'start')).toISOString() : undefined,
-      });
+      if (editing && resource) {
+        await send(`/admin/courses/${course.id}/links/${resource.id}`, {
+          title: value(form, 'title'), url: value(form, 'url'),
+        }, 'PATCH');
+      } else {
+        await send(`/admin/courses/${course.id}/links`, {
+          kind, title: value(form, 'title'), url: value(form, 'url'),
+          startsAt: session ? new Date(value(form, 'start')).toISOString() : undefined,
+        });
+      }
       await onSaved();
     }}>
-    <Input label={session ? 'Session title' : 'Resource title'} name="title" maxLength={160} required />
+    <Input label={session ? 'Session title' : 'Resource title'} name="title" defaultValue={resource?.title} maxLength={160} required />
     {session && <Input label="Starts at" name="start" type="datetime-local" required note="Enter the time in your current time zone." />}
-    <Input label={session ? 'Meeting link' : 'Resource link'} name="url" type="url" required />
+    <Input label={session ? 'Meeting link' : 'Resource link'} name="url" type="url" defaultValue={resource?.url} required />
+  </DialogForm>;
+}
+
+export function DeleteCourseLinkForm({ course, resource, onClose, onSaved }: FormProps & { course: Course; resource: CourseResource }) {
+  return <DialogForm title="Delete course resource" detail={course.title} submit="Delete resource" onClose={onClose}
+    onSubmit={async () => {
+      await send(`/admin/courses/${course.id}/links/${resource.id}`, undefined, 'DELETE');
+      await onSaved();
+    }}>
+    <p>Remove <strong>{resource.title}</strong> from this course?</p>
+    <p className="pbs-muted">Students will no longer see this link under Additional course links. The external destination itself is not modified.</p>
   </DialogForm>;
 }
 
