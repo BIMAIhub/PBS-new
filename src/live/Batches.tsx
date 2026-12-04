@@ -1,9 +1,9 @@
-import { useEffect,useState } from 'react';
-import { CalendarDays,Check,LockKeyhole,Plus,Users,Video } from 'lucide-react';
+import { useEffect,useRef,useState } from 'react';
+import { BookOpen,CalendarDays,Check,LockKeyhole,Plus,Search,Users,Video } from 'lucide-react';
 import type { Course,Enrollment } from './types';
 import type { CourseBatch,LessonRelease,ModuleRelease } from './learning-types';
 import { messageFrom,send } from './api';
-import { Button,dateTimeLabel,DialogForm,Empty,Field,FormError,Input,Panel,Status,useApiResource,value } from './ui';
+import { Button,dateTimeLabel,DialogForm,Empty,Field,FormError,Input,money,Panel,Status,useApiResource,value } from './ui';
 
 export function BatchEnrollmentSelect({courseId,admin=false}:{courseId:string;admin?:boolean}){
   const resource=useApiResource<{batches:CourseBatch[];hasBatches?:boolean}>(admin?'/admin/batches':`/catalog/${courseId}/batches`);
@@ -21,10 +21,116 @@ interface BatchData {batches:CourseBatch[];students:{batchId:string;enrollmentId
 interface Releases {rules:ModuleRelease[];lessonRules?:LessonRelease[];sessions:{id:string;title:string;startsAt:string;endsAt:string;batchId:string;completedAt:string;status:string}[]}
 const local=(date:string)=>date?new Date(Date.parse(date)-new Date(date).getTimezoneOffset()*60000).toISOString().slice(0,16):'';
 export function BatchStudio({courses,enrollments,onChanged}:{courses:Course[];enrollments:Enrollment[];onChanged:()=>Promise<unknown>}){
-  const [courseId,setCourse]=useState(courses[0]?.id||''),[batchId,setBatch]=useState(''),[ruleScope,setRuleScope]=useState<'both'|'module'|'video'>('both'),[editing,setEditing]=useState<CourseBatch|'new'>(),[problem,setProblem]=useState(''),[notice,setNotice]=useState(''),[filter,setFilter]=useState('');
-  const resource=useApiResource<BatchData>('/admin/batches'),releases=useApiResource<Releases>(`/admin/courses/${courseId||'none'}/releases`),course=courses.find(c=>c.id===courseId),batches=resource.data?.batches.filter(b=>b.courseId===courseId)||[];
+  const [courseId,setCourse]=useState(courses[0]?.id||''),[batchId,setBatch]=useState(''),[ruleScope,setRuleScope]=useState<'both'|'module'|'video'>('both'),[editing,setEditing]=useState<CourseBatch|'new'>(),[problem,setProblem]=useState(''),[notice,setNotice]=useState('');
+  const [dashCourseId,setDashCourse]=useState(''),[dashStatus,setDashStatus]=useState<'all'|'open'|'draft'|'closed'>('all');
+  const [rosterCourseId,setRosterCourse]=useState(''),[rosterBatchId,setRosterBatch]=useState('all'),[rosterStatus,setRosterStatus]=useState<'all'|'approved'|'pending'|'rejected'>('all'),[rosterFee,setRosterFee]=useState<'all'|'due'|'paid'>('all'),[filter,setFilter]=useState('');
+  const rosterRef=useRef<HTMLDivElement>(null);
+  const resource=useApiResource<BatchData>('/admin/batches'),releases=useApiResource<Releases>(`/admin/courses/${courseId||'none'}/releases`);
+  const allBatches=resource.data?.batches||[],batchStudents=resource.data?.students||[];
+  const course=courses.find(c=>c.id===courseId),batches=allBatches.filter(b=>b.courseId===courseId);
+  const batchById=new Map(allBatches.map(b=>[b.id,b]));
+  const courseTitle=(id:string)=>courses.find(c=>c.id===id)?.title||'Course';
+  const assignedBatchId=(e:Enrollment)=>batchStudents.find(s=>s.enrollmentId===e.id)?.batchId||e.batchId||'';
+  const assignedBatchName=(e:Enrollment)=>{const id=assignedBatchId(e);return id?(batchById.get(id)?.name||e.batchName||'Assigned batch'):'Unassigned';};
+
+  // Dashboard metrics scoped by dashCourseId & dashStatus
+  const dashboardBatches=allBatches.filter(b=>(!dashCourseId||b.courseId===dashCourseId)&&(dashStatus==='all'||b.status===dashStatus));
+  const activeDashboardEnrollments=enrollments.filter(e=>e.status!=='rejected'&&(!dashCourseId||e.courseId===dashCourseId));
+  const inBatchCount=dashboardBatches.reduce((sum,b)=>sum+b.reserved,0);
+  const inBatchApproved=dashboardBatches.reduce((sum,b)=>sum+b.enrolled,0);
+  const inBatchPending=Math.max(0,inBatchCount-inBatchApproved);
+  const unassignedCount=activeDashboardEnrollments.filter(e=>!assignedBatchId(e)).length;
+  const totalCapacity=dashboardBatches.reduce((sum,b)=>sum+b.capacity,0);
+  const totalRemaining=dashboardBatches.reduce((sum,b)=>sum+b.remaining,0);
+
+  // Roster filters
+  const rosterBatches=allBatches.filter(b=>!rosterCourseId||b.courseId===rosterCourseId);
+  const term=filter.trim().toLowerCase();
+  const rosterEnrollments=enrollments.filter(e=>{
+    const bId=assignedBatchId(e),bName=assignedBatchName(e),due=Math.max(0,e.total-e.paid);
+    if(rosterCourseId&&e.courseId!==rosterCourseId)return false;
+    if(rosterBatchId==='assigned'&&!bId)return false;
+    if(rosterBatchId==='unassigned'&&bId)return false;
+    if(!['all','assigned','unassigned'].includes(rosterBatchId)&&bId!==rosterBatchId)return false;
+    if(rosterStatus!=='all'&&e.status!==rosterStatus)return false;
+    if(rosterFee==='due'&&due<=0)return false;
+    if(rosterFee==='paid'&&due>0)return false;
+    if(term&&!`${e.studentName} ${e.email} ${e.courseTitle} ${bName}`.toLowerCase().includes(term))return false;
+    return true;
+  });
+  const hasRosterFilters=Boolean(rosterCourseId||rosterBatchId!=='all'||rosterStatus!=='all'||rosterFee!=='all'||filter.trim());
+
+  function jumpToBatchRoster(targetCourseId:string,targetBatchId:string){
+    setRosterCourse(targetCourseId);setRosterBatch(targetBatchId);setRosterStatus('all');setRosterFee('all');setFilter('');
+    rosterRef.current?.scrollIntoView({behavior:'smooth',block:'start'});
+  }
   async function changed(){await Promise.all([resource.refresh(),releases.refresh(),onChanged()]);}
-  return <div className="pbs-live-stack"><FormError error={problem||resource.error||releases.error}/>{notice&&<p className="pbs-form-status" role="status">{notice}</p>}<Panel title="Batches & learning releases" action={<Button disabled={!course} onClick={()=>setEditing('new')}><Plus size={16}/>Create batch</Button>}><div className="pbs-form-grid"><Field label="Course"><select value={courseId} onChange={e=>{setCourse(e.target.value);setBatch('');}}>{courses.map(c=><option value={c.id} key={c.id}>{c.title}</option>)}</select></Field><Field label="View batch"><select value={batchId} onChange={e=>setBatch(e.target.value)}><option value="">All batches / course defaults</option>{batches.map(b=><option value={b.id} key={b.id}>{b.name}</option>)}</select></Field></div>{!batches.length&&<Empty title="Create the first batch">Set dates, capacity and an enrollment deadline, then map live classes to the learning modules.</Empty>}{batches.filter(b=>!batchId||b.id===batchId).map(b=><article className="pbs-record-row" key={b.id}><div><h3>{b.name}</h3><p className="pbs-muted">{dateTimeLabel(b.startsAt)} · {b.enrolled} approved · {b.remaining}/{b.capacity} places available</p><p className="pbs-muted pbs-small">Applications close {dateTimeLabel(b.deadline)}</p></div><Status value={b.status}/><Button quiet onClick={()=>setEditing(b)}>Edit batch</Button></article>)}</Panel>
+
+  return <div className="pbs-live-stack"><FormError error={problem||resource.error||releases.error}/>{notice&&<p className="pbs-form-status" role="status">{notice}</p>}
+    <Panel title="Batches dashboard" action={<Button disabled={!course} onClick={()=>setEditing('new')}><Plus size={16}/>Create batch</Button>}>
+      <div className="pbs-form-grid">
+        <Field label="Filter dashboard by course"><select value={dashCourseId} onChange={e=>setDashCourse(e.target.value)}><option value="">All courses ({courses.length})</option>{courses.map(c=>{const count=allBatches.filter(b=>b.courseId===c.id).length;return <option value={c.id} key={c.id}>{c.title} ({count} {count===1?'batch':'batches'})</option>;})}</select></Field>
+        <Field label="Batch status"><select value={dashStatus} onChange={e=>setDashStatus(e.target.value as typeof dashStatus)}><option value="all">All statuses</option><option value="open">Open</option><option value="draft">Draft</option><option value="closed">Closed</option></select></Field>
+      </div>
+      <dl className="pbs-learning-stats pbs-academy-stats">
+        <div><dt><CalendarDays size={16}/> Total batches</dt><dd>{dashboardBatches.length}</dd><small>{dashboardBatches.filter(b=>b.status==='open').length} open · {dashboardBatches.filter(b=>b.status==='draft').length} draft · {dashboardBatches.filter(b=>b.status==='closed').length} closed</small></div>
+        <div><dt><Users size={16}/> Students in batches</dt><dd>{inBatchCount}</dd><small>{inBatchApproved} approved · {inBatchPending} pending</small></div>
+        <div><dt><BookOpen size={16}/> Unassigned students</dt><dd>{unassignedCount}</dd><small>Enrolled without a batch</small></div>
+        <div><dt><Check size={16}/> Available places</dt><dd>{totalRemaining}</dd><small>of {totalCapacity} total seats</small></div>
+      </dl>
+      {dashboardBatches.length?<div className="pbs-table-scroll"><table className="pbs-table">
+        <thead><tr><th>Batch</th><th>Course</th><th>Status</th><th>Students in batch</th><th>Seats left</th><th><span className="sr-only">Actions</span></th></tr></thead>
+        <tbody>{dashboardBatches.map(b=>{
+          const pending=Math.max(0,b.reserved-b.enrolled);
+          return <tr key={b.id}>
+            <td><strong>{b.name}</strong><small>Starts {dateTimeLabel(b.startsAt)}</small></td>
+            <td>{courseTitle(b.courseId)}</td>
+            <td><Status value={b.status}/></td>
+            <td><strong>{b.reserved} {b.reserved===1?'student':'students'}</strong><small>{b.enrolled} approved{pending?` · ${pending} pending`:''}</small></td>
+            <td><strong>{b.remaining} / {b.capacity}</strong><small>Closes {dateTimeLabel(b.deadline)}</small></td>
+            <td><div className="pbs-actions"><Button quiet onClick={()=>jumpToBatchRoster(b.courseId,b.id)}>View students</Button><Button quiet onClick={()=>{setCourse(b.courseId);setEditing(b);}}>Edit</Button></div></td>
+          </tr>;
+        })}</tbody>
+      </table></div>:<Empty title="No matching batches">{allBatches.length?'Try switching the course or status filter above.':'Create your first batch to group students, map live classes and schedule releases.'}</Empty>}
+    </Panel>
+
+    <div ref={rosterRef}><Panel title="Student roster by course & batch" action={hasRosterFilters?<Button quiet onClick={()=>{setRosterCourse('');setRosterBatch('all');setRosterStatus('all');setRosterFee('all');setFilter('');}}>Clear filters</Button>:undefined}>
+      <div className="pbs-form-grid">
+        <Field label="Filter by course"><select value={rosterCourseId} onChange={e=>{
+          const next=e.target.value;setRosterCourse(next);
+          if(next&&!['all','assigned','unassigned'].includes(rosterBatchId)&&batchById.get(rosterBatchId)?.courseId!==next)setRosterBatch('all');
+        }}><option value="">All courses ({enrollments.length} enrollments)</option>{courses.map(c=>{
+          const count=enrollments.filter(e=>e.courseId===c.id).length;
+          return <option value={c.id} key={c.id}>{c.title} ({count})</option>;
+        })}</select></Field>
+        <Field label="Filter by batch"><select value={rosterBatchId} onChange={e=>setRosterBatch(e.target.value)}>
+          <option value="all">All students (in batch &amp; unassigned)</option>
+          <option value="assigned">Assigned to any batch</option>
+          <option value="unassigned">Unassigned / no batch</option>
+          {rosterBatches.map(b=><option value={b.id} key={b.id}>{rosterCourseId?b.name:`${b.name} · ${courseTitle(b.courseId)}`} ({b.reserved} {b.reserved===1?'student':'students'})</option>)}
+        </select></Field>
+        <Field label="Enrollment status"><select value={rosterStatus} onChange={e=>setRosterStatus(e.target.value as typeof rosterStatus)}><option value="all">All statuses</option><option value="approved">Approved</option><option value="pending">Pending</option><option value="rejected">Rejected</option></select></Field>
+        <Field label="Fee status"><select value={rosterFee} onChange={e=>setRosterFee(e.target.value as typeof rosterFee)}><option value="all">All fee statuses</option><option value="due">Balance due</option><option value="paid">Fully paid</option></select></Field>
+      </div>
+      <label className="pbs-live-search"><Search size={17}/><input type="search" aria-label="Search students in roster" placeholder="Find by student name, email, course or batch" value={filter} onChange={e=>setFilter(e.target.value)}/></label>
+      <p className="pbs-muted">Showing <strong>{rosterEnrollments.length}</strong> of {enrollments.length} enrollments · {rosterEnrollments.filter(e=>Boolean(assignedBatchId(e))).length} in a batch · {rosterEnrollments.filter(e=>!assignedBatchId(e)).length} unassigned</p>
+      {rosterEnrollments.length?rosterEnrollments.map(e=>{
+        const currentBatch=assignedBatchId(e),courseBatchesList=allBatches.filter(b=>b.courseId===e.courseId),due=Math.max(0,e.total-e.paid);
+        return <article className="pbs-record-row" key={e.id}>
+          <div><h3>{e.studentName}</h3><p className="pbs-muted">{e.email}</p><p>{e.courseTitle} · <strong>{assignedBatchName(e)}</strong></p><p className="pbs-muted pbs-small">Agreed {money(e.total)} · Paid {money(e.paid)}{due>0?` · Due ${money(due)}`:' · Fully paid'}</p></div>
+          <div className="pbs-actions">
+            <Status value={e.status}/>
+            <Field label="Assigned batch"><select value={currentBatch} disabled={!courseBatchesList.length} onChange={async event=>{try{await send(`/admin/enrollments/${e.id}/batch`,{batchId:event.target.value},'PUT');await changed();setNotice(`Updated batch for ${e.studentName}.`);}catch(p){setProblem(messageFrom(p));}}}><option value="" disabled>{courseBatchesList.length?'Unassigned / choose batch':'No batches in this course'}</option>{courseBatchesList.map(b=><option value={b.id} key={b.id}>{b.name} ({b.reserved}/{b.capacity})</option>)}</select></Field>
+          </div>
+        </article>;
+      }):<Empty title="No matching students">{enrollments.length?'Adjust the course, batch, status or search filters above.':'Enrolled students will appear here.'}</Empty>}
+    </Panel></div>
+
+    <Panel title="Manage course batches & release schedule">
+      <div className="pbs-form-grid"><Field label="Course"><select value={courseId} onChange={e=>{setCourse(e.target.value);setBatch('');}}>{courses.map(c=><option value={c.id} key={c.id}>{c.title}</option>)}</select></Field><Field label="View batch"><select value={batchId} onChange={e=>setBatch(e.target.value)}><option value="">All batches / course defaults</option>{batches.map(b=><option value={b.id} key={b.id}>{b.name} ({b.reserved} {b.reserved===1?'student':'students'})</option>)}</select></Field></div>
+      {!batches.length&&<Empty title="Create the first batch for this course">Set dates, capacity and an enrollment deadline, then map live classes to the learning modules.</Empty>}
+      {batches.filter(b=>!batchId||b.id===batchId).map(b=><article className="pbs-record-row" key={b.id}><div><h3>{b.name}</h3><p className="pbs-muted">{dateTimeLabel(b.startsAt)} · {b.reserved} in batch ({b.enrolled} approved) · {b.remaining}/{b.capacity} places available</p><p className="pbs-muted pbs-small">Applications close {dateTimeLabel(b.deadline)}</p></div><div className="pbs-actions"><Status value={b.status}/><Button quiet onClick={()=>jumpToBatchRoster(b.courseId,b.id)}>View students</Button><Button quiet onClick={()=>setEditing(b)}>Edit batch</Button></div></article>)}
+    </Panel>
     <Panel title="Live sessions by batch">{releases.data?.sessions.map(s=><article className="pbs-record-row" key={s.id}><div><h3>{s.title}</h3><p className="pbs-muted">{dateTimeLabel(s.startsAt)}</p></div><Field label="Session batch"><select value={s.batchId} onChange={async e=>{try{await send(`/admin/live-classes/${s.id}/batch`,{batchId:e.target.value},'PUT');await changed();}catch(p){setProblem(messageFrom(p));}}}><option value="">All course students</option>{batches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>{s.completedAt?<Status value="Completed"/>:<Button quiet disabled={Date.parse(s.endsAt)>Date.now()||s.status==='cancelled'} onClick={async()=>{try{await send(`/admin/live-classes/${s.id}/complete`,{});await changed();setNotice('Live session confirmed complete. Mapped modules can now open.');}catch(p){setProblem(messageFrom(p));}}}><Check size={16}/>Confirm completed</Button>}</article>)}{!releases.data?.sessions.length&&<p className="pbs-muted">Schedule classes in Live sessions, then assign their batches here.</p>}</Panel>
     <Panel title="Module release rules">
       <p className="pbs-muted">{batchId?'Set module-wise or video-wise release rules for this batch. Unchanged items inherit course defaults.':'Course defaults apply to every batch unless you set a batch-specific rule. Video-wise rules override the parent module rule for that video.'} Scheduled modules and videos stay protected on the server.</p>
@@ -45,7 +151,6 @@ export function BatchStudio({courses,enrollments,onChanged}:{courses:Course[];en
         </div>}
       </div>)}
     </Panel>
-    <Panel title="Student roster by course & batch"><Input label="Find student" type="search" value={filter} onChange={e=>setFilter(e.target.value)}/>{enrollments.filter(e=>e.courseId===courseId&&(!batchId||resource.data?.students.some(s=>s.batchId===batchId&&s.enrollmentId===e.id))&&`${e.studentName} ${e.email}`.toLowerCase().includes(filter.toLowerCase())).map(e=><article className="pbs-record-row" key={e.id}><div><h3>{e.studentName}</h3><p className="pbs-muted">{e.email}</p></div><Status value={e.status}/><Field label="Assigned batch"><select value={resource.data?.students.find(s=>s.enrollmentId===e.id)?.batchId||''} onChange={async event=>{try{await send(`/admin/enrollments/${e.id}/batch`,{batchId:event.target.value},'PUT');await changed();}catch(p){setProblem(messageFrom(p));}}}><option value="" disabled>Individual / unassigned</option>{batches.map(b=><option value={b.id} key={b.id}>{b.name}</option>)}</select></Field></article>)}</Panel>
     {editing&&course&&<DialogForm title={editing==='new'?'Create batch':'Edit batch'} submit="Save batch" onClose={()=>setEditing(undefined)} wide onSubmit={async form=>{const old=editing==='new'?undefined:editing;await send(old?`/admin/batches/${old.id}`:'/admin/batches',{courseId,revision:old?.revision||'',name:value(form,'name'),description:value(form,'description'),startsAt:new Date(value(form,'start')).toISOString(),endsAt:value(form,'end')?new Date(value(form,'end')).toISOString():'',deadline:new Date(value(form,'deadline')).toISOString(),capacity:Number(value(form,'capacity')),status:value(form,'status')},old?'PUT':'POST');await changed();setEditing(undefined);}}><Input label="Batch name" name="name" defaultValue={editing==='new'?'':editing.name} maxLength={120} placeholder="Batch-02-Nov26" required/><Field label="Batch details"><textarea name="description" rows={3} defaultValue={editing==='new'?'':editing.description} maxLength={1000}/></Field><div className="pbs-form-grid"><Input label="Starts at" name="start" type="datetime-local" defaultValue={local(editing==='new'?'':editing.startsAt)} required/><Input label="Ends at (optional)" name="end" type="datetime-local" defaultValue={local(editing==='new'?'':editing.endsAt)}/><Input label="Enrollment deadline" name="deadline" type="datetime-local" defaultValue={local(editing==='new'?'':editing.deadline)} required/><Input label="Places" name="capacity" type="number" min={1} max={10000} defaultValue={editing==='new'?25:editing.capacity} required/></div><Field label="Enrollment status"><select name="status" defaultValue={editing==='new'?'draft':editing.status}><option value="draft">Draft</option><option value="open">Open for enrollment</option><option value="closed">Closed</option></select></Field><p className="pbs-muted pbs-small">Times use your device’s time zone. Draft batches stay private. Dates and remaining places appear in Explore courses after publishing.</p></DialogForm>}
   </div>;
 }
