@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="960" y2="540" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0A1D30"/>
+      <stop offset="60%" stop-color="#113659"/>
+      <stop offset="100%" stop-color="#176BB7"/>
+    </linearGradient>
+    <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse">
+      <path d="M36 0H0V36" stroke="#EFE7D5" stroke-opacity="0.06" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="960" height="540" fill="url(#bg)"/>
+  <rect width="960" height="540" fill="url(#grid)"/>
+  <circle cx="780" cy="140" r="210" fill="#D4A94D" fill-opacity="0.12"/>
+  <!-- Architectural Base Slab -->
+  <polygon points="480,410 800,265 480,120 160,265" fill="#08192A" stroke="#D4A94D" stroke-opacity="0.45" stroke-width="2"/>
+  <!-- Lower Level Concrete & Glass Pavilion -->
+  <polygon points="480,365 730,252 480,140 230,252" fill="#EFE7D5" fill-opacity="0.92" stroke="#D4A94D" stroke-width="1.5"/>
+  <polygon points="230,252 480,365 480,295 230,182" fill="#176BB7" fill-opacity="0.42" stroke="#F4F7FA" stroke-opacity="0.5"/>
+  <polygon points="730,252 480,365 480,295 730,182" fill="#0F467A" fill-opacity="0.62" stroke="#F4F7FA" stroke-opacity="0.4"/>
+  <!-- Mullions -->
+  <line x1="292" y1="210" x2="292" y2="280" stroke="#EFE7D5" stroke-opacity="0.55" stroke-width="2"/>
+  <line x1="355" y1="238" x2="355" y2="308" stroke="#EFE7D5" stroke-opacity="0.55" stroke-width="2"/>
+  <line x1="417" y1="266" x2="417" y2="336" stroke="#EFE7D5" stroke-opacity="0.55" stroke-width="2"/>
+  <line x1="542" y1="266" x2="542" y2="336" stroke="#EFE7D5" stroke-opacity="0.45" stroke-width="2"/>
+  <line x1="605" y1="238" x2="605" y2="308" stroke="#EFE7D5" stroke-opacity="0.45" stroke-width="2"/>
+  <line x1="667" y1="210" x2="667" y2="280" stroke="#EFE7D5" stroke-opacity="0.45" stroke-width="2"/>
+  <!-- Upper Cantilevered Roof Slab -->
+  <polygon points="480,295 755,170 480,46 205,170" fill="#EFE7D5" stroke="#D4A94D" stroke-width="2"/>
+  <polygon points="480,308 755,183 755,170 480,295" fill="#C9BC9E"/>
+  <polygon points="480,308 205,183 205,170 480,295" fill="#DDD1B5"/>
+  <!-- Rooftop Skylight -->
+  <polygon points="480,210 610,151 480,92 350,151" fill="#176BB7" fill-opacity="0.65" stroke="#F4F7FA" stroke-width="2"/>
+  <line x1="415" y1="121" x2="545" y2="180" stroke="#F4F7FA" stroke-opacity="0.5" stroke-width="1.5"/>
+  <line x1="545" y1="121" x2="415" y2="180" stroke="#F4F7FA" stroke-opacity="0.5" stroke-width="1.5"/>
+  <!-- Elevation Callouts -->
+  <line x1="775" y1="170" x2="860" y2="170" stroke="#D4A94D" stroke-width="1.5" stroke-dasharray="5 5"/>
+  <line x1="775" y1="265" x2="860" y2="265" stroke="#D4A94D" stroke-width="1.5" stroke-dasharray="5 5"/>
+  <text x="866" y="174" fill="#D4A94D" font-family="system-ui, sans-serif" font-size="12" font-weight="700">L2 +4.2m</text>
+  <text x="866" y="269" fill="#D4A94D" font-family="system-ui, sans-serif" font-size="12" font-weight="700">L1 +0.0m</text>
+  <path d="M40 70V40H70 M920 70V40H890 M40 470V500H70 M920 470V500H890" stroke="#D4A94D" stroke-opacity="0.6" stroke-width="2"/>
+  <rect x="48" y="424" width="290" height="60" rx="12" fill="#081829" fill-opacity="0.82" stroke="#D4A94D" stroke-opacity="0.5"/>
+  <text x="68" y="451" fill="#D4A94D" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" letter-spacing="2">REVIT ARCHITECTURE</text>
+  <text x="68" y="472" fill="#F4F7FA" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="600">Architectural BIM &amp; Documentation</text>
+</svg>

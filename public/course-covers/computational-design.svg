@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="960" y2="540" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#071626"/>
+      <stop offset="55%" stop-color="#0F3052"/>
+      <stop offset="100%" stop-color="#176BB7"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" stroke="#EFE7D5" stroke-opacity="0.06" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="960" height="540" fill="url(#bg)"/>
+  <rect width="960" height="540" fill="url(#grid)"/>
+  <!-- Parametric Wave Surface -->
+  <g stroke="#5AB0F5" stroke-opacity="0.65" stroke-width="1.8" fill="none">
+    <path d="M120 340 Q 300 180, 480 260 T 840 160"/>
+    <path d="M120 365 Q 300 205, 480 285 T 840 185"/>
+    <path d="M120 390 Q 300 230, 480 310 T 840 210"/>
+    <path d="M120 315 Q 300 155, 480 235 T 840 135"/>
+  </g>
+  <!-- Twisted Parametric Diagrid Tower -->
+  <g stroke="#EFE7D5" stroke-width="2" fill="none">
+    <ellipse cx="480" cy="365" rx="120" ry="42" fill="#0A1D30" fill-opacity="0.7" stroke="#D4A94D"/>
+    <ellipse cx="480" cy="300" rx="108" ry="38" stroke="#EFE7D5" stroke-opacity="0.8"/>
+    <ellipse cx="480" cy="235" rx="96" ry="34" stroke="#EFE7D5" stroke-opacity="0.85"/>
+    <ellipse cx="480" cy="170" rx="84" ry="30" stroke="#D4A94D"/>
+    <ellipse cx="480" cy="105" rx="72" ry="26" fill="#176BB7" fill-opacity="0.35" stroke="#D4A94D" stroke-width="2.5"/>
+    <!-- Diagrid Rib Lines -->
+    <path d="M360 365 C378 290, 400 190, 445 81" stroke="#D4A94D" stroke-width="2.2"/>
+    <path d="M420 398 C440 315, 470 210, 520 84" stroke="#EFE7D5" stroke-opacity="0.85"/>
+    <path d="M540 398 C520 315, 490 210, 440 84" stroke="#EFE7D5" stroke-opacity="0.85"/>
+    <path d="M600 365 C582 290, 560 190, 515 81" stroke="#D4A94D" stroke-width="2.2"/>
+  </g>
+  <!-- Control Points -->
+  <g fill="#D4A94D">
+    <circle cx="360" cy="365" r="4.5"/><circle cx="600" cy="365" r="4.5"/>
+    <circle cx="408" cy="105" r="4.5"/><circle cx="552" cy="105" r="4.5"/>
+  </g>
+  <path d="M40 70V40H70 M920 70V40H890 M40 470V500H70 M920 470V500H890" stroke="#D4A94D" stroke-opacity="0.6" stroke-width="2"/>
+  <rect x="48" y="424" width="325" height="60" rx="12" fill="#081829" fill-opacity="0.82" stroke="#D4A94D" stroke-opacity="0.5"/>
+  <text x="68" y="451" fill="#D4A94D" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" letter-spacing="2">RHINO + GRASSHOPPER</text>
+  <text x="68" y="472" fill="#F4F7FA" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="600">Computational &amp; Parametric Design</text>
+</svg>

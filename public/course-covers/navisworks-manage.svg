@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="960" y2="540" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#071525"/>
+      <stop offset="55%" stop-color="#0F2D4B"/>
+      <stop offset="100%" stop-color="#176BB7"/>
+    </linearGradient>
+    <pattern id="grid" width="38" height="38" patternUnits="userSpaceOnUse">
+      <path d="M38 0H0V38" stroke="#F4F7FA" stroke-opacity="0.06" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="960" height="540" fill="url(#bg)"/>
+  <rect width="960" height="540" fill="url(#grid)"/>
+  <!-- Federated 3D Wireframe Cube -->
+  <polygon points="480,385 730,270 730,145 480,260" fill="#176BB7" fill-opacity="0.18" stroke="#4DA6F0" stroke-width="2"/>
+  <polygon points="480,385 230,270 230,145 480,260" fill="#0D2C4A" fill-opacity="0.55" stroke="#4DA6F0" stroke-width="2"/>
+  <polygon points="480,260 730,145 480,55 230,145" fill="#176BB7" fill-opacity="0.28" stroke="#EFE7D5" stroke-opacity="0.5" stroke-width="2"/>
+  <!-- Structural Beam Passing Through -->
+  <path d="M265 215 L695 215" stroke="#EFE7D5" stroke-width="18" stroke-linecap="round"/>
+  <!-- MEP Duct Crossing -->
+  <path d="M480 95 L480 340" stroke="#2D8EE0" stroke-width="18" stroke-linecap="round"/>
+  <!-- Clash Detection Target Highlight (Gold) -->
+  <circle cx="480" cy="215" r="46" fill="#D4A94D" fill-opacity="0.22" stroke="#D4A94D" stroke-width="3" stroke-dasharray="8 6"/>
+  <circle cx="480" cy="215" r="18" fill="#D4A94D"/>
+  <circle cx="480" cy="215" r="7" fill="#071525"/>
+  <!-- Callout Box -->
+  <line x1="520" y1="190" x2="615" y2="118" stroke="#D4A94D" stroke-width="2"/>
+  <rect x="615" y="88" width="210" height="54" rx="10" fill="#081829" fill-opacity="0.9" stroke="#D4A94D" stroke-width="1.5"/>
+  <text x="633" y="112" fill="#D4A94D" font-family="system-ui, sans-serif" font-size="12" font-weight="700">CLASH DETECTED · 01</text>
+  <text x="633" y="130" fill="#EFE7D5" font-family="system-ui, sans-serif" font-size="13">MEP Duct × Structural Beam</text>
+  <!-- 4D Timeline Bar -->
+  <rect x="440" y="438" width="465" height="36" rx="10" fill="#081829" fill-opacity="0.8" stroke="#176BB7" stroke-opacity="0.6"/>
+  <rect x="454" y="451" width="160" height="10" rx="5" fill="#176BB7"/>
+  <rect x="622" y="451" width="120" height="10" rx="5" fill="#D4A94D"/>
+  <rect x="750" y="451" width="90" height="10" rx="5" fill="#EFE7D5" fill-opacity="0.5"/>
+  <path d="M40 70V40H70 M920 70V40H890 M40 470V500H70 M920 470V500H890" stroke="#D4A94D" stroke-opacity="0.6" stroke-width="2"/>
+  <rect x="48" y="424" width="310" height="60" rx="12" fill="#081829" fill-opacity="0.82" stroke="#D4A94D" stroke-opacity="0.5"/>
+  <text x="68" y="451" fill="#D4A94D" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" letter-spacing="2">NAVISWORKS MANAGE</text>
+  <text x="68" y="472" fill="#F4F7FA" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="600">Clash Detection &amp; 4D Coordination</text>
+</svg>
