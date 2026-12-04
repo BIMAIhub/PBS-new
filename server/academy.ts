@@ -1,3 +1,5 @@
+import { publicCredentialCourse } from './credential-course.js';
+import { saveCertificateDesign } from './certificate-documents.js';
 import { randomBytes } from 'node:crypto';
 import type { Express } from 'express';
 import { requireAccount } from './auth.js';
@@ -6,7 +8,10 @@ import { academyWorkspace, audit, certificateRecords, certificateTemplate, payme
 import { badRequest, conflict, field, limitAttempts, notFound, RequestError, route } from './http.js';
 import { enrollmentById, hasCourseAccess, requireCompletedLessons } from './records.js';
 import { verifyPassword } from './passwords.js';
-import { portalOrigin, sendMicrosoftMail } from './microsoft.js';
+import {portalOrigin} from './microsoft.js';
+import {sendPortalMail} from './mail-transport.js';
+import {manualMailSender} from './mail-senders.js';
+import { queueAutomation } from './mail.js';
 
 export function mountAcademy(app: Express, db: WritableDatabase, hosted: boolean) {
   app.get('/api/admin/academy', route(async (req, res) => {
@@ -53,6 +58,7 @@ export function mountAcademy(app: Express, db: WritableDatabase, hosted: boolean
     const admin = await requireAccount(db, req, 'admin');
     const requestKey = field(req.body?.requestKey, 'reminder request ID', 80);
     const channel = req.body?.channel === 'email' ? 'email' : 'portal';
+    const mailingAccount=channel==='email'?await manualMailSender(db,admin.id):'';
     const id = makeId();
     const body = field(req.body?.body, 'reminder message', 3000);
     const prepared = await transaction(db, async tx => {
@@ -63,7 +69,7 @@ export function mountAcademy(app: Express, db: WritableDatabase, hosted: boolean
       }
       const enrollment = await enrollmentById(tx, req.params.id);
       if (enrollment.status !== 'approved' || enrollment.paid >= enrollment.total) throw conflict('There is no approved outstanding balance to remind.');
-      if (channel === 'email' && !await tx.prepare('SELECT 1 FROM microsoft_connections WHERE admin_id = ?').get(admin.id)) throw conflict('Connect Microsoft to send email reminders, or choose portal message.');
+      if (channel === 'email' && !mailingAccount) throw conflict('Connect the company mailing account to send reminders, or choose portal message.');
       const date = now();
       await tx.prepare('INSERT INTO payment_reminders VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, enrollment.id, requestKey, channel, channel === 'portal' ? 'posted' : 'pending', body, date, '');
       await tx.prepare("INSERT INTO messages VALUES (?, ?, 'admin', ?, ?, ?)").run(makeId(), enrollment.studentId, 'Course fee reminder', body, date);
@@ -75,11 +81,11 @@ export function mountAcademy(app: Express, db: WritableDatabase, hosted: boolean
     let error = '';
     if (channel === 'email') {
       try {
-        await sendMicrosoftMail(db, admin.id, prepared.enrollment!.email, 'PBS course fee reminder', `${body}\n\nSign in to PBS: ${portalOrigin(req)}`);
+        await sendPortalMail(db, mailingAccount, prepared.enrollment!.email, 'PBS course fee reminder', `${body}\n\nSign in to PBS: ${portalOrigin(req)}`);
         status = 'accepted';
       } catch (problem) {
-        status = problem instanceof RequestError ? 'failed' : 'unknown';
-        error = problem instanceof RequestError ? problem.message : 'Email delivery could not be confirmed. Check Microsoft Sent Items before retrying.';
+        status = problem instanceof RequestError&&[400,401,403,404,409,422,429].includes(problem.status) ? 'failed' : 'unknown';
+        error = problem instanceof RequestError ? problem.message : 'Email delivery could not be confirmed. Check with the mailbox provider or recipient before retrying.';
       }
       await db.prepare('UPDATE payment_reminders SET status = ?, error = ? WHERE id = ?').run(status, error, id);
     }
@@ -110,26 +116,28 @@ export function mountAcademy(app: Express, db: WritableDatabase, hosted: boolean
     const admin = await requireAccount(db, req, 'admin');
     const courseId = field(req.body?.courseId, 'course ID', 80, false);
     if (courseId && !await db.prepare('SELECT 1 FROM courses WHERE id = ?').get(courseId)) throw notFound('This course is unavailable.');
-    const color = (name: string) => {
-      const result = field(req.body?.[name], 'certificate color', 7);
+    const current=await certificateTemplate(db,courseId);
+    const color = (name: 'primaryColor'|'accentColor') => {
+      const result = field(req.body?.[name]??current[name], 'certificate color', 7);
       if (!/^#[a-f0-9]{6}$/i.test(result)) throw badRequest('Choose valid certificate colors.');
       return result;
     };
-    const design = field(req.body?.design, 'certificate design', 20);
+    const design = field(req.body?.design??current.design, 'certificate design', 20);
     if (!['architectural', 'classic', 'minimal'].includes(design)) throw badRequest('Choose a certificate design.');
     await transaction(db, async tx => {
       await tx.prepare(`INSERT INTO certificate_templates VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(course_id) DO UPDATE SET title = excluded.title, issuer = excluded.issuer, signer = excluded.signer,
         signer_role = excluded.signer_role, design = excluded.design, primary_color = excluded.primary_color, accent_color = excluded.accent_color`)
-        .run(courseId, field(req.body?.title, 'certificate title', 120), field(req.body?.issuer, 'issuer', 120),
-          field(req.body?.signer, 'signer name', 120), field(req.body?.signerRole, 'signer role', 120), design, color('primaryColor'), color('accentColor'));
+        .run(courseId, field(req.body?.title??current.title, 'certificate title', 120), field(req.body?.issuer??current.issuer, 'issuer', 120),
+          field(req.body?.signer??current.signer, 'signer name', 120), field(req.body?.signerRole??current.signerRole, 'signer role', 120), design, color('primaryColor'), color('accentColor'));
+      await saveCertificateDesign(tx,courseId,req.body||{});
       await audit(tx, admin.id, 'Certificate design saved', courseId, design);
     });
     res.json(await certificateTemplate(db, courseId));
   }));
   app.post('/api/student/courses/:id/certificate', route(async (req, res) => {
     const account = await requireAccount(db, req, 'student');
-    await transaction(db, async tx => {
+    const earned = await transaction(db, async tx => {
       const enrolled = await hasCourseAccess(tx, account, req.params.id);
       if (!enrolled) throw notFound('This course is unavailable.');
       const prior = await tx.prepare('SELECT id FROM certificates WHERE account_id = ? AND course_id = ?').get(account.id, req.params.id);
@@ -142,7 +150,9 @@ export function mountAcademy(app: Express, db: WritableDatabase, hosted: boolean
       await tx.prepare(`INSERT INTO certificates (id, account_id, course_id, student_name, course_title, score, issued_at, public_token)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(id, account.id, req.params.id, account.name, String(course!.title), Number(result.score), now(), randomBytes(24).toString('base64url'));
       await audit(tx, account.id, 'Certificate earned', id, String(course!.title));
+      return { id, course: String(course!.title) };
     });
+    if (earned) await queueAutomation(db, 'certificate', `certificate:${earned.id}`, account.id, portalOrigin(req), { course: earned.course });
     const certificate = (await certificateRecords(db, account.id)).find(item => item.courseId === req.params.id);
     res.json(certificate);
   }));
@@ -167,6 +177,7 @@ export function mountAcademy(app: Express, db: WritableDatabase, hosted: boolean
     const record = await db.prepare(`SELECT id, student_name AS studentName, course_title AS courseTitle,
       course_id AS courseId, issued_at AS issuedAt, revoked_at AS revokedAt FROM certificates WHERE public_token = ? AND published = 1`).get(req.params.token);
     if (!record) throw notFound('This certificate is private or unavailable.');
-    res.json({ ...record, template: await certificateTemplate(db, String(record.courseId)) });
+    const history=await db.prepare('SELECT completed_at AS completedAt,mode,original_number AS originalNumber FROM legacy_training WHERE certificate_id=?').get(record.id);
+    res.json({ ...record, historical:history||undefined, template: await certificateTemplate(db, String(record.courseId)),course:await publicCredentialCourse(db,String(record.courseId)) });
   }));
 }
