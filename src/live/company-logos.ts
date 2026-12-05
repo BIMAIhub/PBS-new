@@ -1,26 +1,27 @@
 export interface CompanyLogo {
   id: string;
   name: string;
+  website: string;
   src: string;
   fallbackSrc: string;
   accent: string;
 }
 
 export const HIRING_COMPANIES: CompanyLogo[] = [
-  { id: 'dar', name: 'Dar Al-Handasah', src: '/api/company-logos/dar', fallbackSrc: '/company-logos/dar.svg', accent: '#006B54' },
-  { id: 'wsp', name: 'WSP', src: '/api/company-logos/wsp', fallbackSrc: '/company-logos/wsp.svg', accent: '#FF372F' },
-  { id: 'aecom', name: 'AECOM', src: '/api/company-logos/aecom', fallbackSrc: '/company-logos/aecom.svg', accent: '#111111' },
-  { id: 'stantec', name: 'Stantec', src: '/api/company-logos/stantec', fallbackSrc: '/company-logos/stantec.svg', accent: '#333333' },
-  { id: 'zamil', name: 'Zamil Industrial', src: '/api/company-logos/zamil', fallbackSrc: '/company-logos/zamil.svg', accent: '#00549E' },
-  { id: 'neilsoft', name: 'Neilsoft', src: '/api/company-logos/neilsoft', fallbackSrc: '/company-logos/neilsoft.svg', accent: '#0093DD' },
-  { id: 'pinnacle', name: 'Pinnacle Infotech', src: '/api/company-logos/pinnacle', fallbackSrc: '/company-logos/pinnacle.svg', accent: '#1C366A' },
-  { id: 'jacobs', name: 'Jacobs', src: '/api/company-logos/jacobs', fallbackSrc: '/company-logos/jacobs.svg', accent: '#1B2A4A' },
-  { id: 'ramboll', name: 'Ramboll', src: '/api/company-logos/ramboll', fallbackSrc: '/company-logos/ramboll.svg', accent: '#009DE0' },
-  { id: 'atkinsrealis', name: 'AtkinsRéalis', src: '/api/company-logos/atkinsrealis', fallbackSrc: '/company-logos/atkinsrealis.svg', accent: '#1E1656' },
-  { id: 'mott-macdonald', name: 'Mott MacDonald', src: '/api/company-logos/mott-macdonald', fallbackSrc: '/company-logos/mott-macdonald.svg', accent: '#002B5C' },
-  { id: 'lnt', name: 'Larsen & Toubro', src: '/api/company-logos/lnt', fallbackSrc: '/company-logos/lnt.svg', accent: '#003A70' },
-  { id: 'arup', name: 'Arup', src: '/api/company-logos/arup', fallbackSrc: '/company-logos/arup.svg', accent: '#E61E2A' },
-  { id: 'shapoorji', name: 'Shapoorji Pallonji', src: '/api/company-logos/shapoorji', fallbackSrc: '/company-logos/shapoorji.svg', accent: '#004B8D' },
+  { id: 'dar', name: 'Dar Al-Handasah', website: 'https://www.dar.com', src: '/api/company-logos/dar', fallbackSrc: '/company-logos/dar.svg', accent: '#006B54' },
+  { id: 'wsp', name: 'WSP', website: 'https://www.wsp.com', src: '/api/company-logos/wsp', fallbackSrc: '/company-logos/wsp.svg', accent: '#FF372F' },
+  { id: 'aecom', name: 'AECOM', website: 'https://aecom.com', src: '/api/company-logos/aecom', fallbackSrc: '/company-logos/aecom.svg', accent: '#111111' },
+  { id: 'stantec', name: 'Stantec', website: 'https://www.stantec.com', src: '/api/company-logos/stantec', fallbackSrc: '/company-logos/stantec.svg', accent: '#333333' },
+  { id: 'zamil', name: 'Zamil Industrial', website: 'https://www.zamilindustrial.com', src: '/api/company-logos/zamil', fallbackSrc: '/company-logos/zamil.svg', accent: '#00549E' },
+  { id: 'neilsoft', name: 'Neilsoft', website: 'https://neilsoft.com', src: '/api/company-logos/neilsoft', fallbackSrc: '/company-logos/neilsoft.svg', accent: '#0093DD' },
+  { id: 'pinnacle', name: 'Pinnacle Infotech', website: 'https://pinnacleinfotech.com', src: '/api/company-logos/pinnacle', fallbackSrc: '/company-logos/pinnacle.svg', accent: '#1C366A' },
+  { id: 'jacobs', name: 'Jacobs', website: 'https://www.jacobs.com', src: '/api/company-logos/jacobs', fallbackSrc: '/company-logos/jacobs.svg', accent: '#1B2A4A' },
+  { id: 'ramboll', name: 'Ramboll', website: 'https://www.ramboll.com', src: '/api/company-logos/ramboll', fallbackSrc: '/company-logos/ramboll.svg', accent: '#009DE0' },
+  { id: 'atkinsrealis', name: 'AtkinsRéalis', website: 'https://www.atkinsrealis.com', src: '/api/company-logos/atkinsrealis', fallbackSrc: '/company-logos/atkinsrealis.svg', accent: '#1E1656' },
+  { id: 'mott-macdonald', name: 'Mott MacDonald', website: 'https://www.mottmac.com', src: '/api/company-logos/mott-macdonald', fallbackSrc: '/company-logos/mott-macdonald.svg', accent: '#002B5C' },
+  { id: 'lnt', name: 'Larsen & Toubro', website: 'https://www.larsentoubro.com', src: '/api/company-logos/lnt', fallbackSrc: '/company-logos/lnt.svg', accent: '#003A70' },
+  { id: 'arup', name: 'Arup', website: 'https://www.arup.com', src: '/api/company-logos/arup', fallbackSrc: '/company-logos/arup.svg', accent: '#E61E2A' },
+  { id: 'shapoorji', name: 'Shapoorji Pallonji', website: 'https://www.shapoorjipallonji.com', src: '/api/company-logos/shapoorji', fallbackSrc: '/company-logos/shapoorji.svg', accent: '#004B8D' },
 ];
 
 let cachedPngMap: Promise<Record<string, string>> | undefined;

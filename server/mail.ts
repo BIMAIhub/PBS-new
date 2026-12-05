@@ -7,6 +7,7 @@ import { type Database, type WritableDatabase, makeId, now, transaction } from '
 import { audit, saveSetting, setting } from './academy-data.js';
 import { publicBranding } from './branding.js';
 import { brandedEmail, escapeHtml } from './email-layout.js';
+import { fetchLinkedInPreview } from './job-mail.js';
 import {portalOrigin} from './microsoft.js';
 import {checkPortalMail,sendPortalMail,type MailTransport,type SmtpFactory} from './mail-transport.js';
 import {connectedMailSender,connectedMailSenders,manualMailSender} from './mail-senders.js';
@@ -118,6 +119,11 @@ const campaignSql = `SELECT c.id,c.title,c.template_id AS templateId,c.subject,c
 export function mountMail(app: Express, db: WritableDatabase, hosted: boolean, smtpFactory?:SmtpFactory) {
   mountMailHistory(app,db);mountMailDeliverability(app,db);
   app.post('/api/admin/mail/check-connection',route(async(req,res)=>{const admin=await requireAccount(db,req,'admin'),id=await manualMailSender(db,admin.id);if(!id)throw conflict('Connect or select the institution mailing account in OneDrive & email.');res.json(await checkPortalMail(db,id,smtpFactory));}));
+  app.post('/api/admin/mail/fetch-linkedin', limitAttempts(20, hosted ? db : undefined), route(async (req, res) => {
+    await requireAccount(db, req, 'admin');
+    const url = field(req.body?.url, 'LinkedIn post link', 600);
+    res.json(await fetchLinkedInPreview(url));
+  }));
   app.get('/api/admin/mail', route(async (req, res) => {
     const admin=await requireAccount(db, req, 'admin');await releaseExpiredMailLocks(db);
     res.json({ effectiveSenderId:await manualMailSender(db,admin.id),templates: await mailTemplates(db), automation: await mailAutomation(db), scheduledProcessing: Boolean(process.env.CRON_SECRET),
@@ -132,7 +138,7 @@ export function mountMail(app: Express, db: WritableDatabase, hosted: boolean, s
   app.put('/api/admin/mail/templates/:id', route(async (req, res) => {
     const admin = await requireAccount(db, req, 'admin'), id = req.params.id as MailTemplateId;
     if (!defaultMailTemplates.some(t => t.id === id)) throw notFound('This email template is unavailable.');
-    const templates = await mailTemplates(db), next = templates.map(t => t.id === id ? { ...t, subject: field(req.body?.subject, 'subject', 160), body: field(req.body?.body, 'message', 6000) } : t);
+    const templates = await mailTemplates(db), next = templates.map(t => t.id === id ? { ...t, subject: field(req.body?.subject, 'subject', 160), body: field(req.body?.body, 'message', 12000) } : t);
     await transaction(db, async tx => { await saveSetting(tx,'mail_templates',JSON.stringify(next)); await audit(tx,admin.id,'Email template updated',id,''); }); res.json(next);
   }));
   app.put('/api/admin/mail/automation', route(async (req, res) => {
@@ -144,9 +150,13 @@ export function mountMail(app: Express, db: WritableDatabase, hosted: boolean, s
   }));
   app.post('/api/admin/mail/preview', route(async (req, res) => {
     await requireAccount(db, req, 'admin');
-    const variables = await templateVariables(db, portalOrigin(req), '', { name: 'Recipient name', message: field(req.body?.message || 'Your academy update appears here.', 'message', 3000) });
-    const subject = fillMailTemplate(field(req.body?.subject, 'subject', 160), variables), body = fillMailTemplate(field(req.body?.body, 'body', 6000), variables);
-    res.json({ html: brandedEmail(await publicBranding(db), subject, body, req.body?.marketing ? `${portalOrigin(req)}/explore` : '') });
+    const origin = portalOrigin(req);
+    const rawMsg = field(req.body?.message || 'Your academy update appears here.', 'message', 8000);
+    const variables = await templateVariables(db, origin, '', { name: 'Recipient name', message: rawMsg });
+    const expandedMsg = fillMailTemplate(rawMsg, variables);
+    const finalVars = { ...variables, message: expandedMsg };
+    const subject = fillMailTemplate(field(req.body?.subject, 'subject', 160), finalVars), body = fillMailTemplate(field(req.body?.body, 'body', 12000), finalVars);
+    res.json({ html: brandedEmail(await publicBranding(db), subject, body, req.body?.marketing ? `${origin}/explore` : '') });
   }));
   app.post('/api/admin/mail/campaigns', limitAttempts(10, hosted ? db : undefined), route(async (req, res) => {
     const admin = await requireAccount(db, req, 'admin');
@@ -154,7 +164,7 @@ export function mountMail(app: Express, db: WritableDatabase, hosted: boolean, s
     const mode = field(req.body?.recipientMode, 'recipient group', 20); if (!['students','selected','external','leads','alumni'].includes(mode)) throw badRequest('Choose a recipient group.');
     if ((template.marketing || mode === 'external') && req.body?.consentConfirmed !== true) throw badRequest('Confirm that these recipients agreed to receive academy offers and updates.');
     if (['external','leads'].includes(mode) && !template.marketing) throw badRequest('Use an offer, update or custom template for external contacts.');
-    const title = field(req.body?.title,'campaign name',120), subject=field(req.body?.subject,'subject',160), body=field(req.body?.body,'message',6000), message=field(req.body?.message,'update details',3000,false);
+    const title = field(req.body?.title,'campaign name',120), subject=field(req.body?.subject,'subject',160), body=field(req.body?.body,'message',12000), message=field(req.body?.message,'update details',8000,false);
     const recipients: { email:string; name:string; accountId:string; courseId?:string }[] = [];
     if (mode === 'external') {
       const lines = field(req.body?.externalRecipients,'recipients',15000).split(/[\n;]+/).filter(Boolean); if(lines.length>500) throw badRequest('Use up to 500 recipients per campaign.');
@@ -190,14 +200,17 @@ export function mountMail(app: Express, db: WritableDatabase, hosted: boolean, s
     if(campaign.revision!==req.body?.revision) throw conflict('Refresh the campaign before sending.');
     const recipients=await db.prepare('SELECT * FROM mail_campaign_recipients WHERE campaign_id=?').all(req.params.id);
     const prepared=[];
+    const origin=portalOrigin(req);
     for(const r of recipients) {
       const interest=await db.prepare('SELECT c.title FROM campaign_lead_links l JOIN courses c ON c.id=l.course_id WHERE l.campaign_id=? AND l.email=?').get(campaign.id,r.email);
-      const vars=await templateVariables(db,portalOrigin(req),String(r.account_id),{name:String(r.name),email:String(r.email),message:String(campaign.message),...(interest?{course:String(interest.title)}:{})});
+      const baseVars=await templateVariables(db,origin,String(r.account_id),{name:String(r.name),email:String(r.email),message:String(campaign.message),...(interest?{course:String(interest.title)}:{})});
+      const expandedMsg=fillMailTemplate(String(campaign.message),baseVars);
+      const vars={...baseVars,message:expandedMsg};
       prepared.push({r,subject:fillMailTemplate(String(campaign.subject),vars),body:fillMailTemplate(String(campaign.body),vars)});
     }
     await transaction(db,async tx=>{
       const current=await tx.prepare('SELECT status FROM mail_campaigns WHERE id=?').get(req.params.id);if(!current)throw notFound('This campaign was removed.');if(current.status==='cancelled')throw conflict('This campaign is cancelled.');
-      for(const {r,subject,body} of prepared){if(!await tx.prepare('SELECT 1 FROM mail_campaign_recipients WHERE campaign_id=? AND email=?').get(campaign.id,r.email))continue;await tx.prepare('INSERT OR IGNORE INTO mail_outbox (id,event_key,campaign_id,admin_id,account_id,email,name,subject,body,marketing,origin,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(makeId(),`campaign:${campaign.id}:${r.email}`,campaign.id,sendingAccount,r.account_id,r.email,r.name,subject,body,campaign.marketing,portalOrigin(req),now());}
+      for(const {r,subject,body} of prepared){if(!await tx.prepare('SELECT 1 FROM mail_campaign_recipients WHERE campaign_id=? AND email=?').get(campaign.id,r.email))continue;await tx.prepare('INSERT OR IGNORE INTO mail_outbox (id,event_key,campaign_id,admin_id,account_id,email,name,subject,body,marketing,origin,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(makeId(),`campaign:${campaign.id}:${r.email}`,campaign.id,sendingAccount,r.account_id,r.email,r.name,subject,body,campaign.marketing,origin,now());}
       await tx.prepare("UPDATE mail_campaigns SET status='queued' WHERE id=?").run(req.params.id);
       await audit(tx,admin.id,'Email campaign queued',req.params.id,`${recipients.length} recipient snapshots`);
     });
