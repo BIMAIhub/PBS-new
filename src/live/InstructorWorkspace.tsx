@@ -1,536 +1,613 @@
 import { useState } from 'react';
 import {
-  BookOpen, CalendarDays, CheckCircle2, FileText, KeyRound, LogOut, MessageSquare, Pencil, Play, Plus, RefreshCw, Send, Trash2, Users, Video
+  ArrowDownToLine, BookOpen, Calendar, CheckCircle2, CircleHelp, ClipboardCheck,
+  Clock, ExternalLink as ExtIcon, FolderOpen, KeyRound, LogOut, MessageSquare, Plus, RefreshCw, Send, Trash2, UserRound, Users, Video
 } from 'lucide-react';
 import { WorkspaceChrome, type WorkspaceNavGroup } from '../components/student-dashboard/WorkspaceChrome';
-import { PasswordForm } from './AccountForms';
-import { Classroom } from './Classroom';
+import { AdminProfileForm, HelpDialog, PasswordForm } from './AccountForms';
 import { messageFrom, send } from './api';
-import { resolveCourseCover } from './course-covers';
 import type { Account, Course, Lesson, Module } from './types';
 import { Button, dateTimeLabel, DialogForm, Empty, ExternalLink, Field, FormError, Input, Panel, Status, useApiResource, value } from './ui';
 import './roles-tickets.css';
 
-type Page = 'courses' | 'calendar' | 'students' | 'messages';
-const groups: WorkspaceNavGroup<Page>[] = [
-  {
-    label: 'Instructor Workspace',
-    pages: [
-      { id: 'courses', label: 'My courses & content', icon: BookOpen },
-      { id: 'calendar', label: 'Live sessions calendar', icon: CalendarDays },
-      { id: 'students', label: 'My students', icon: Users },
-      { id: 'messages', label: 'Student Q&A messages', icon: MessageSquare },
-    ],
-  },
-];
+type Page = 'overview' | 'courses' | 'students' | 'resources' | 'sessions' | 'messages';
 
-interface InstructorSession {
-  id: string; courseId: string; courseTitle: string; title: string; description: string;
-  meetUrl: string; startsAt: string; endsAt: string; status: string; published: boolean;
-  topic: string; topicNotes: string; topicUpdatedAt: string; checkedInAt: string; checkInNote: string;
-  batches: { id: string; name: string }[];
-}
-
-interface InstructorData {
-  assignments: { courseId: string; courseTitle: string; batchId: string; batchName: string }[];
+interface InstructorWorkspaceData {
+  assignments: { id: string; courseId: string; courseTitle: string; batchId: string; batchName: string; assignedAt: string }[];
   courses: Course[];
-  batches: { id: string; courseId: string; name: string; status: string }[];
+  batches: { id: string; courseId: string; name: string; status: string; startsAt: string }[];
   students: {
     studentId: string; studentName: string; email: string; phone: string;
     courseId: string; courseTitle: string; batchId: string; batchName: string;
     completedLessons: number; watchMinutes: number; liveAttended: number;
   }[];
   practiceResources: {
-    id: string; courseId: string; courseTitle: string; scope: 'course' | 'module' | 'lesson';
+    id: string; courseId: string; courseTitle: string; scope: string;
     moduleId: string | null; lessonId: string | null; moduleTitle?: string; lessonTitle?: string;
     title: string; description: string; kind: string; url: string; published: boolean;
   }[];
-  liveSessions: InstructorSession[];
+  liveSessions: {
+    id: string; courseId: string; courseTitle: string; title: string; description: string;
+    meetUrl: string; startsAt: string; endsAt: string; status: string; published: boolean;
+    topic: string; topicNotes: string; checkedInAt: string; checkInNote: string;
+    batches: { id: string; name: string }[];
+  }[];
   messages: {
-    id: string; courseId: string; courseTitle: string; studentId: string; studentName: string;
-    studentEmail: string; senderName: string; senderRole: string; subject: string; body: string; createdAt: string;
+    id: string; courseId: string; courseTitle: string; studentId: string;
+    studentName: string; studentEmail: string; senderId: string; senderName: string;
+    senderRole: string; subject: string; body: string; createdAt: string;
   }[];
 }
 
+const groups: WorkspaceNavGroup<Page>[] = [
+  {
+    label: 'Teaching Workspace',
+    pages: [
+      { id: 'overview', label: 'Teaching overview', icon: BookOpen },
+      { id: 'courses', label: 'Courses, modules & videos', icon: Video },
+      { id: 'students', label: 'Assigned students', icon: Users },
+      { id: 'resources', label: 'Practice files', icon: FolderOpen },
+      { id: 'sessions', label: 'Live sessions & topics', icon: Calendar },
+      { id: 'messages', label: 'Student doubts & Q&A', icon: MessageSquare },
+    ],
+  },
+];
+
 type Dialog =
-  | { kind: 'password' }
-  | { kind: 'preview'; course: Course }
-  | { kind: 'module'; course: Course; module?: Module }
-  | { kind: 'video'; course: Course; moduleId?: string; lesson?: Lesson }
-  | { kind: 'resource'; course: Course }
-  | { kind: 'topic'; session: InstructorSession }
-  | { kind: 'checkin'; session: InstructorSession }
-  | { kind: 'reply'; courseId: string; courseTitle: string; studentId: string; studentName: string; subject?: string };
+  | { kind: 'add-module'; courseId: string }
+  | { kind: 'edit-module'; courseId: string; mod: Module }
+  | { kind: 'add-video'; courseId: string; moduleId: string; lesson?: Lesson }
+  | { kind: 'add-resource'; courseId: string; moduleId?: string }
+  | { kind: 'edit-topic'; session: InstructorWorkspaceData['liveSessions'][number] }
+  | { kind: 'checkin'; session: InstructorWorkspaceData['liveSessions'][number] }
+  | { kind: 'reply-msg'; msg: InstructorWorkspaceData['messages'][number] }
+  | { kind: 'profile' | 'password' | 'help' };
 
 export function InstructorWorkspace({ account, onAccount, onSignOut }: {
   account: Account; onAccount: (account: Account) => void; onSignOut: () => void;
 }) {
-  const [page, setPage] = useState<Page>('courses');
+  const [page, setPage] = useState<Page>('overview');
   const [dialog, setDialog] = useState<Dialog>();
+  const [courseFilter, setCourseFilter] = useState('all');
   const [notice, setNotice] = useState('');
   const [opError, setOpError] = useState('');
-  const [courseFilter, setCourseFilter] = useState('all');
-  const [batchFilter, setBatchFilter] = useState('all');
+  const [busy, setBusy] = useState(false);
 
-  const { data, error, refresh } = useApiResource<InstructorData>('/instructor/workspace');
+  const { data, error, refresh } = useApiResource<InstructorWorkspaceData>('/instructor/workspace');
 
-  async function saved(msg: string) {
-    setDialog(undefined);
+  const close = () => setDialog(undefined);
+  async function saved(msg = 'Saved.') {
+    await refresh();
+    close();
     setOpError('');
     setNotice(msg);
-    await refresh();
   }
 
-  async function removeModule(courseId: string, mod: Module) {
-    if (!window.confirm(`Delete module "${mod.title}" and its lessons?`)) return;
+  async function deleteModule(courseId: string, moduleId: string, title: string) {
+    if (!window.confirm(`Delete module "${title}" and its lessons?`)) return;
+    setBusy(true); setOpError('');
     try {
-      await send(`/instructor/courses/${courseId}/modules/${mod.id}`, undefined, 'DELETE');
-      await saved('Module removed.');
-    } catch (e) { setOpError(messageFrom(e)); }
+      await send(`/instructor/courses/${courseId}/modules/${moduleId}`, undefined, 'DELETE');
+      await saved('Module deleted.');
+    } catch (e) { setOpError(messageFrom(e)); } finally { setBusy(false); }
   }
 
-  async function removeLesson(courseId: string, lesson: Lesson) {
-    if (!window.confirm(`Remove video "${lesson.title}" from this course?`)) return;
+  async function deleteLesson(courseId: string, lessonId: string, title: string) {
+    if (!window.confirm(`Remove video lesson "${title}"?`)) return;
+    setBusy(true); setOpError('');
     try {
-      await send(`/instructor/courses/${courseId}/lessons/${lesson.id}`, undefined, 'DELETE');
+      await send(`/instructor/courses/${courseId}/lessons/${lessonId}`, undefined, 'DELETE');
       await saved('Video lesson removed.');
-    } catch (e) { setOpError(messageFrom(e)); }
+    } catch (e) { setOpError(messageFrom(e)); } finally { setBusy(false); }
   }
 
-  async function removeResource(courseId: string, resourceId: string, title: string) {
-    if (!window.confirm(`Remove practice file "${title}"?`)) return;
+  async function deleteResource(courseId: string, resourceId: string, title: string) {
+    if (!window.confirm(`Delete practice file "${title}"?`)) return;
+    setBusy(true); setOpError('');
     try {
       await send(`/instructor/courses/${courseId}/resources/${resourceId}`, undefined, 'DELETE');
-      await saved('Practice resource removed.');
-    } catch (e) { setOpError(messageFrom(e)); }
+      await saved('Practice file removed.');
+    } catch (e) { setOpError(messageFrom(e)); } finally { setBusy(false); }
   }
 
-  const filteredSessions = (data?.liveSessions || []).filter((s) => {
-    if (courseFilter !== 'all' && s.courseId !== courseFilter) return false;
-    if (batchFilter !== 'all') {
-      if (!s.batches.length) return true;
-      return s.batches.some((b) => b.id === batchFilter);
-    }
-    return true;
-  });
-
-  const filteredStudents = (data?.students || []).filter((s) => {
-    if (courseFilter !== 'all' && s.courseId !== courseFilter) return false;
-    if (batchFilter !== 'all' && s.batchId !== batchFilter) return false;
-    return true;
-  });
+  const filteredCourses = (data?.courses || []).filter((c) => courseFilter === 'all' || c.id === courseFilter);
+  const filteredStudents = (data?.students || []).filter((s) => courseFilter === 'all' || s.courseId === courseFilter);
+  const filteredResources = (data?.practiceResources || []).filter((r) => courseFilter === 'all' || r.courseId === courseFilter);
+  const filteredSessions = (data?.liveSessions || []).filter((s) => courseFilter === 'all' || s.courseId === courseFilter);
+  const filteredMessages = (data?.messages || []).filter((m) => courseFilter === 'all' || m.courseId === courseFilter);
 
   return (
-    <>
-      <WorkspaceChrome
-        groups={groups}
-        activePage={page}
-        onNavigate={(next) => { setPage(next); setNotice(''); setOpError(''); void refresh(); }}
-        userName={account.name}
-        workspaceLabel="Instructor"
-        accountActions={[
-          { label: 'Change password', icon: KeyRound, run: () => setDialog({ kind: 'password' }) },
-          { label: 'Sign out', icon: LogOut, run: onSignOut },
-        ]}
-      >
-        <FormError error={error || opError} />
-        {notice && <p className="pbs-form-status pbs-notice" role="status">{notice}</p>}
-        {!data && !error && <p className="pbs-muted" role="status">Loading your instructor workspace…</p>}
+    <WorkspaceChrome
+      groups={groups}
+      activePage={page}
+      onNavigate={(p) => { setPage(p); setNotice(''); setOpError(''); window.scrollTo({ top: 0, behavior: 'instant' }); }}
+      userName={account.name}
+      workspaceLabel="Instructor Workspace"
+      onHelp={() => setDialog({ kind: 'help' })}
+      searchActions={[
+        { label: 'Courses, modules & videos', icon: Video, run: () => setPage('courses') },
+        { label: 'Assigned students', icon: Users, run: () => setPage('students') },
+        { label: 'Practice files', icon: FolderOpen, run: () => setPage('resources') },
+        { label: 'Live sessions & topics', icon: Calendar, run: () => setPage('sessions') },
+        { label: 'Student doubts & Q&A', icon: MessageSquare, run: () => setPage('messages') },
+      ]}
+      accountActions={[
+        { label: 'Edit profile', icon: UserRound, run: () => setDialog({ kind: 'profile' }) },
+        { label: 'Change password', icon: KeyRound, run: () => setDialog({ kind: 'password' }) },
+        { label: 'PBS support', icon: CircleHelp, run: () => setDialog({ kind: 'help' }) },
+        { label: 'Sign out', icon: LogOut, run: onSignOut },
+      ]}
+    >
+      <FormError error={error || opError} />
+      {notice && <p className="pbs-form-status pbs-notice" role="status">{notice}</p>}
+      {!data && !error && <p className="pbs-muted" role="status">Loading instructor workspace…</p>}
 
-        {data && page === 'courses' && (
-          <div className="pbs-live-stack">
-            <Panel title="Assigned Courses & Content Authoring" action={<Button quiet onClick={() => void refresh()}><RefreshCw size={15} /> Refresh</Button>}>
-              <p className="pbs-muted">Create and manage modules, video lessons, and practice files for courses assigned to you by the Administrator.</p>
-              {!data.courses.length && (
-                <Empty title="No courses assigned yet">Ask the PBS Administrator to assign courses and batches to your email ({account.email}).</Empty>
-              )}
-              {data.courses.map((course) => {
-                const resources = data.practiceResources.filter((r) => r.courseId === course.id);
-                return (
-                  <article className="pbs-course-admin" key={course.id}>
-                    <div className="pbs-section-top">
-                      <div className="pbs-course-admin-lead">
-                        <img className="pbs-course-admin-thumb" src={resolveCourseCover(course)} alt={course.title} />
-                        <div>
-                          <p className="pbs-muted">{course.category}</p>
-                          <h3>{course.title}</h3>
-                          <p className="pbs-muted">{course.modules.length} modules · {course.modules.reduce((s, m) => s + m.lessons.length, 0)} videos · {resources.length} practice files</p>
-                        </div>
-                      </div>
-                      <Status value={course.published ? 'Published' : 'Draft'} />
-                    </div>
-                    <div className="pbs-actions">
-                      <Button quiet onClick={() => setDialog({ kind: 'module', course })}><Plus size={15} /> Add module</Button>
-                      <Button disabled={!course.modules.length} onClick={() => setDialog({ kind: 'video', course })}><Video size={15} /> Add video lesson</Button>
-                      <Button quiet onClick={() => setDialog({ kind: 'resource', course })}><FileText size={15} /> Add practice file</Button>
-                      <Button quiet disabled={!course.modules.some((m) => m.lessons.length)} onClick={() => setDialog({ kind: 'preview', course })}><Play size={15} /> Preview classroom</Button>
-                    </div>
-
-                    <details className="pbs-course-details" open>
-                      <summary>Modules, Videos &amp; Practice Files</summary>
-                      <div className="pbs-live-stack" style={{ marginTop: 10 }}>
-                        {!course.modules.length && <p className="pbs-muted">Add your first module to begin adding videos.</p>}
-                        {course.modules.map((mod, idx) => (
-                          <div className="pbs-inset pbs-live-stack" key={mod.id}>
-                            <div className="pbs-section-top">
-                              <strong>{String(idx + 1).padStart(2, '0')}. {mod.title} ({mod.lessons.length} videos)</strong>
-                              <div className="pbs-actions">
-                                <Button quiet onClick={() => setDialog({ kind: 'video', course, moduleId: mod.id })}><Plus size={14} /> Add video</Button>
-                                <Button quiet onClick={() => setDialog({ kind: 'module', course, module: mod })}><Pencil size={14} /> Rename</Button>
-                                <Button quiet onClick={() => void removeModule(course.id, mod)}><Trash2 size={14} /> Delete</Button>
-                              </div>
-                            </div>
-                            {mod.lessons.map((lesson, n) => (
-                              <div className="pbs-record-row" key={lesson.id}>
-                                <div>
-                                  <strong>{n + 1}. {lesson.title}</strong>
-                                  <p className="pbs-muted pbs-small">{lesson.duration || 'No duration'}{lesson.description ? ` · ${lesson.description.slice(0, 90)}` : ''}</p>
-                                </div>
-                                <div className="pbs-actions">
-                                  <Button quiet onClick={() => setDialog({ kind: 'video', course, moduleId: mod.id, lesson })}>Edit</Button>
-                                  <Button quiet onClick={() => void removeLesson(course.id, lesson)}>Remove</Button>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        ))}
-
-                        {resources.length > 0 && (
-                          <div className="pbs-inset pbs-live-stack">
-                            <strong>Practice files ({resources.length})</strong>
-                            {resources.map((r) => (
-                              <div className="pbs-record-row" key={r.id}>
-                                <div>
-                                  <strong>{r.title}</strong>
-                                  <p className="pbs-muted pbs-small">{r.scope}{r.moduleTitle ? ` · ${r.moduleTitle}` : ''}{r.lessonTitle ? ` / ${r.lessonTitle}` : ''}</p>
-                                </div>
-                                <div className="pbs-actions">
-                                  <ExternalLink href={r.url}>Open link</ExternalLink>
-                                  <Button quiet onClick={() => void removeResource(course.id, r.id, r.title)}>Remove</Button>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </details>
-                  </article>
-                );
-              })}
-            </Panel>
+      {data && (
+        <div className="pbs-live-stack">
+          <div className="pbs-kpi-strip">
+            <div className="pbs-kpi-tile"><strong>{data.courses.length}</strong><span>Assigned Courses</span></div>
+            <div className="pbs-kpi-tile"><strong>{data.students.length}</strong><span>Scoped Students</span></div>
+            <div className="pbs-kpi-tile"><strong>{data.liveSessions.length}</strong><span>Live Sessions</span></div>
+            <div className="pbs-kpi-tile"><strong>{data.messages.filter((m) => m.senderRole === 'student').length}</strong><span>Student Questions</span></div>
           </div>
-        )}
 
-        {data && page === 'calendar' && (
-          <Panel title="Live Sessions Calendar (Course-wise & Batch-wise)">
-            <p className="pbs-muted">Live sessions are scheduled by the PBS Administrator. Select any session below to add or update the <strong>Discussion Topic</strong> you plan to cover, open the Google Meet link, and mark your instructor attendance check-in.</p>
-            <div className="pbs-form-grid" style={{ marginBottom: 14 }}>
-              <Field label="Filter by course">
-                <select value={courseFilter} onChange={(e) => { setCourseFilter(e.target.value); setBatchFilter('all'); }}>
-                  <option value="all">All assigned courses</option>
-                  {data.courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
-                </select>
-              </Field>
-              <Field label="Filter by batch">
-                <select value={batchFilter} onChange={(e) => setBatchFilter(e.target.value)}>
-                  <option value="all">All batches</option>
-                  {data.batches.filter((b) => courseFilter === 'all' || b.courseId === courseFilter).map((b) => (
-                    <option key={b.id} value={b.id}>{b.name}</option>
-                  ))}
-                </select>
-              </Field>
+          <div className="pbs-section-top">
+            <div className="pbs-assignment-chips">
+              {data.assignments.map((a) => (
+                <span className="pbs-assignment-chip" key={a.id}>
+                  {a.courseTitle}{a.batchName ? ` · ${a.batchName}` : ' · All batches'}
+                </span>
+              ))}
             </div>
-            {!filteredSessions.length ? (
-              <Empty title="No live sessions scheduled yet">Scheduled sessions for your assigned courses and batches will appear here once Admin creates them.</Empty>
-            ) : (
-              <div className="pbs-live-stack">
-                {filteredSessions.map((session) => (
-                  <article className="pbs-calendar-card" key={session.id}>
-                    <div className="pbs-section-top">
+            <div className="pbs-actions">
+              <select
+                value={courseFilter}
+                onChange={(e) => setCourseFilter(e.target.value)}
+                aria-label="Filter by assigned course"
+              >
+                <option value="all">All assigned courses</option>
+                {data.courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+              </select>
+              <Button quiet onClick={() => void refresh()}><RefreshCw size={15} /> Refresh</Button>
+            </div>
+          </div>
+
+          {page === 'overview' && (
+            <div className="pbs-live-stack">
+              <Panel title="Assigned courses at a glance">
+                {!filteredCourses.length ? (
+                  <Empty title="No courses assigned yet">Ask your PBS Administrator to assign courses or batches to your account under Staff &amp; roles.</Empty>
+                ) : (
+                  filteredCourses.map((c) => (
+                    <article className="pbs-record-row" key={c.id}>
                       <div>
-                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                          <span className="pbs-category-pill">{session.courseTitle}</span>
-                          {session.batches.length ? session.batches.map((b) => <span className="pbs-assignment-chip" key={b.id}>{b.name}</span>) : <span className="pbs-assignment-chip">All batches</span>}
-                          <Status value={session.status} />
-                          {session.checkedInAt && <Status value="Checked in" />}
-                        </div>
-                        <h3 style={{ margin: '6px 0 2px' }}>{session.title}</h3>
-                        <p className="pbs-muted pbs-small">{dateTimeLabel(session.startsAt)} — {dateTimeLabel(session.endsAt)}</p>
+                        <p className="pbs-muted pbs-small">{c.category}</p>
+                        <h3>{c.title}</h3>
+                        <p className="pbs-muted">
+                          {c.modules.length} modules · {c.modules.reduce((sum, m) => sum + m.lessons.length, 0)} video lessons
+                        </p>
                       </div>
                       <div className="pbs-actions">
-                        <ExternalLink href={session.meetUrl}>Open Meet link</ExternalLink>
-                        <Button quiet onClick={() => setDialog({ kind: 'topic', session })}><Pencil size={14} /> {session.topic ? 'Edit topic' : 'Add discussion topic'}</Button>
-                        <Button onClick={() => setDialog({ kind: 'checkin', session })}><CheckCircle2 size={14} /> {session.checkedInAt ? 'Update check-in' : 'Mark attendance'}</Button>
+                        <Button onClick={() => { setCourseFilter(c.id); setPage('courses'); }}>Manage modules &amp; videos</Button>
+                        <Button quiet onClick={() => { setCourseFilter(c.id); setPage('students'); }}>View students</Button>
                       </div>
-                    </div>
-                    {session.topic && (
-                      <div className="pbs-topic-box">
-                        <strong>Discussion topic:</strong> {session.topic}
-                        {session.topicNotes && <p style={{ margin: '4px 0 0', whiteSpace: 'pre-wrap' }}>{session.topicNotes}</p>}
-                      </div>
-                    )}
-                    {session.checkedInAt && (
-                      <p className="pbs-muted pbs-small">Instructor check-in recorded {dateTimeLabel(session.checkedInAt)}{session.checkInNote ? ` · ${session.checkInNote}` : ''}</p>
-                    )}
-                  </article>
-                ))}
-              </div>
-            )}
-          </Panel>
-        )}
+                    </article>
+                  ))
+                )}
+              </Panel>
 
-        {data && page === 'students' && (
-          <Panel title="Students in Your Assigned Courses">
-            <div className="pbs-form-grid" style={{ marginBottom: 14 }}>
-              <Field label="Course">
-                <select value={courseFilter} onChange={(e) => { setCourseFilter(e.target.value); setBatchFilter('all'); }}>
-                  <option value="all">All assigned courses</option>
-                  {data.courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
-                </select>
-              </Field>
-              <Field label="Batch">
-                <select value={batchFilter} onChange={(e) => setBatchFilter(e.target.value)}>
-                  <option value="all">All batches</option>
-                  {data.batches.filter((b) => courseFilter === 'all' || b.courseId === courseFilter).map((b) => (
-                    <option key={b.id} value={b.id}>{b.name}</option>
-                  ))}
-                </select>
-              </Field>
-            </div>
-            {!filteredStudents.length ? (
-              <Empty title="No students enrolled in this filter yet" />
-            ) : (
-              <div className="pbs-table-scroll">
-                <table className="pbs-table">
-                  <thead>
-                    <tr><th>Student</th><th>Course &amp; Batch</th><th>Lessons Completed</th><th>Watch Time</th><th>Live Attended</th><th>Message</th></tr>
-                  </thead>
-                  <tbody>
-                    {filteredStudents.map((s) => (
-                      <tr key={`${s.studentId}:${s.courseId}`}>
-                        <td><strong>{s.studentName}</strong><small>{s.email}</small></td>
-                        <td>{s.courseTitle}<small>{s.batchName}</small></td>
-                        <td>{s.completedLessons}</td>
-                        <td>{s.watchMinutes} min</td>
-                        <td>{s.liveAttended}</td>
-                        <td>
-                          <Button quiet onClick={() => setDialog({ kind: 'reply', courseId: s.courseId, courseTitle: s.courseTitle, studentId: s.studentId, studentName: s.studentName })}>
-                            <MessageSquare size={14} /> Message
+              <Panel title="Upcoming & recent live sessions">
+                {!filteredSessions.length ? (
+                  <Empty title="No live sessions for assigned courses yet" />
+                ) : (
+                  filteredSessions.slice(0, 6).map((s) => (
+                    <article className="pbs-calendar-card" key={s.id}>
+                      <div className="pbs-section-top">
+                        <div>
+                          <p className="pbs-muted pbs-small">{s.courseTitle} · {dateTimeLabel(s.startsAt)}</p>
+                          <h3 style={{ margin: '2px 0' }}>{s.title}</h3>
+                        </div>
+                        <div className="pbs-actions">
+                          {s.checkedInAt ? <Status value="Checked in" /> : <Status value={s.status} />}
+                          <Button quiet onClick={() => setDialog({ kind: 'edit-topic', session: s })}>Set topic</Button>
+                          <Button onClick={() => setDialog({ kind: 'checkin', session: s })}>
+                            <ClipboardCheck size={15} /> {s.checkedInAt ? 'Update check-in' : 'Mark attendance'}
                           </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Panel>
-        )}
-
-        {data && page === 'messages' && (
-          <Panel title="Student Questions & Direct Q&A" action={<Button quiet onClick={() => void refresh()}><RefreshCw size={15} /> Refresh</Button>}>
-            {!data.messages.length ? (
-              <Empty title="No student questions yet">When students ask questions from their portal, you can reply directly here.</Empty>
-            ) : (
-              <div className="pbs-live-stack">
-                {data.messages.map((m) => (
-                  <article className={`pbs-ticket-msg ${m.senderRole !== 'student' ? 'is-staff' : ''}`} key={m.id}>
-                    <div className="pbs-ticket-msg-head">
-                      <strong>{m.senderRole === 'student' ? `${m.studentName} (${m.studentEmail})` : `${m.senderName} · Instructor`} — {m.courseTitle}</strong>
-                      <span className="pbs-muted">{dateTimeLabel(m.createdAt)}</span>
-                    </div>
-                    {m.subject && <p style={{ margin: '2px 0 4px', fontWeight: 700, fontSize: 13.5 }}>{m.subject}</p>}
-                    <p className="pbs-ticket-msg-body">{m.body}</p>
-                    {m.senderRole === 'student' && (
-                      <div style={{ marginTop: 8 }}>
-                        <Button quiet onClick={() => setDialog({ kind: 'reply', courseId: m.courseId, courseTitle: m.courseTitle, studentId: m.studentId, studentName: m.studentName, subject: `Re: ${m.subject}` })}>
-                          <Send size={14} /> Reply to {m.studentName}
-                        </Button>
+                        </div>
                       </div>
-                    )}
+                      <div className="pbs-topic-box">
+                        <strong>Session topic:</strong> {s.topic || 'Not set yet — click Set topic to announce what you will cover.'}
+                      </div>
+                    </article>
+                  ))
+                )}
+              </Panel>
+            </div>
+          )}
+
+          {page === 'courses' && (
+            <Panel
+              title="Courses, modules & video lessons"
+              action={
+                filteredCourses.length === 1 && (
+                  <Button onClick={() => setDialog({ kind: 'add-module', courseId: filteredCourses[0].id })}>
+                    <Plus size={16} /> Add module
+                  </Button>
+                )
+              }
+            >
+              {!filteredCourses.length ? (
+                <Empty title="No assigned courses yet">Ask the PBS Administrator to assign courses to your instructor account.</Empty>
+              ) : (
+                filteredCourses.map((course) => (
+                  <article className="pbs-course-admin" key={course.id}>
+                    <div className="pbs-section-top">
+                      <div>
+                        <p className="pbs-muted pbs-small">{course.category}</p>
+                        <h3>{course.title}</h3>
+                      </div>
+                      <Button onClick={() => setDialog({ kind: 'add-module', courseId: course.id })}>
+                        <Plus size={16} /> Add module
+                      </Button>
+                    </div>
+
+                    {!course.modules.length && <p className="pbs-muted">No modules yet. Add your first module above.</p>}
+
+                    {course.modules.map((mod) => (
+                      <div className="pbs-inset pbs-live-stack" key={mod.id}>
+                        <div className="pbs-section-top">
+                          <strong>{mod.title}</strong>
+                          <div className="pbs-actions">
+                            <Button quiet onClick={() => setDialog({ kind: 'add-video', courseId: course.id, moduleId: mod.id })}>
+                              <Plus size={14} /> Add video
+                            </Button>
+                            <Button quiet onClick={() => setDialog({ kind: 'add-resource', courseId: course.id, moduleId: mod.id })}>
+                              <ArrowDownToLine size={14} /> Add practice file
+                            </Button>
+                            <Button quiet onClick={() => setDialog({ kind: 'edit-module', courseId: course.id, mod })}>Rename</Button>
+                            <Button quiet disabled={busy} onClick={() => void deleteModule(course.id, mod.id, mod.title)}>
+                              <Trash2 size={14} /> Delete
+                            </Button>
+                          </div>
+                        </div>
+
+                        {mod.lessons.map((lesson, idx) => (
+                          <div className="pbs-record-row" key={lesson.id}>
+                            <div>
+                              <strong>{String(idx + 1).padStart(2, '0')}. {lesson.title}</strong>
+                              <p className="pbs-muted pbs-small">
+                                {lesson.duration ? `Duration: ${lesson.duration} · ` : ''}
+                                {lesson.url ? <ExternalLink href={lesson.url}>Watch video link</ExternalLink> : 'Uploaded course video'}
+                              </p>
+                            </div>
+                            <div className="pbs-actions">
+                              <Button quiet onClick={() => setDialog({ kind: 'add-video', courseId: course.id, moduleId: mod.id, lesson })}>
+                                Edit / Replace
+                              </Button>
+                              <Button quiet disabled={busy} onClick={() => void deleteLesson(course.id, lesson.id, lesson.title)}>
+                                <Trash2 size={14} /> Remove
+                              </Button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ))}
                   </article>
-                ))}
-              </div>
-            )}
-          </Panel>
-        )}
-      </WorkspaceChrome>
+                ))
+              )}
+            </Panel>
+          )}
 
-      {dialog?.kind === 'password' && <PasswordForm account={account} onClose={() => setDialog(undefined)} onSaved={(updated) => { onAccount(updated); setDialog(undefined); setNotice('Password updated.'); }} />}
-      {dialog?.kind === 'preview' && <Classroom course={dialog.course} completed={new Set()} onClose={() => setDialog(undefined)} />}
+          {page === 'students' && (
+            <Panel title="Assigned students (learning progress & attendance)">
+              <p className="pbs-muted">
+                Showing enrolled students within your assigned courses and batches. Fee amounts and payment receipts are restricted to the Administration desk.
+              </p>
+              {!filteredStudents.length ? (
+                <Empty title="No students in your assigned courses/batches yet" />
+              ) : (
+                <div className="pbs-table-scroll">
+                  <table className="pbs-table">
+                    <thead>
+                      <tr>
+                        <th>Student</th>
+                        <th>Course</th>
+                        <th>Batch</th>
+                        <th>Completed Lessons</th>
+                        <th>Watch Time</th>
+                        <th>Live Sessions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredStudents.map((s) => (
+                        <tr key={`${s.courseId}:${s.studentId}`}>
+                          <td><strong>{s.studentName}</strong><small>{s.email}{s.phone ? ` · ${s.phone}` : ''}</small></td>
+                          <td>{s.courseTitle}</td>
+                          <td><span className="pbs-assignment-chip">{s.batchName}</span></td>
+                          <td>{s.completedLessons}</td>
+                          <td>{s.watchMinutes} min</td>
+                          <td>{s.liveAttended} attended</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Panel>
+          )}
 
-      {dialog?.kind === 'module' && (
+          {page === 'resources' && (
+            <Panel
+              title="Course & module practice files"
+              action={
+                filteredCourses.length > 0 && (
+                  <Button onClick={() => setDialog({ kind: 'add-resource', courseId: filteredCourses[0].id })}>
+                    <Plus size={16} /> Add practice file
+                  </Button>
+                )
+              }
+            >
+              {!filteredResources.length ? (
+                <Empty title="No practice files shared yet">Share Revit starter models, CAD references, or guides for your assigned courses.</Empty>
+              ) : (
+                filteredResources.map((r) => (
+                  <article className="pbs-record-row" key={r.id}>
+                    <div>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <span className="pbs-category-pill">{r.kind}</span>
+                        <Status value={r.published ? 'Published' : 'Draft'} />
+                      </div>
+                      <h3 style={{ margin: '4px 0 2px' }}>{r.title}</h3>
+                      <p className="pbs-muted pbs-small">
+                        {r.courseTitle}{r.moduleTitle ? ` · ${r.moduleTitle}` : ''}
+                      </p>
+                      {r.description && <p className="pbs-muted pbs-small">{r.description}</p>}
+                      <ExternalLink href={r.url}>Open resource link</ExternalLink>
+                    </div>
+                    <Button quiet disabled={busy} onClick={() => void deleteResource(r.courseId, r.id, r.title)}>
+                      <Trash2 size={14} /> Delete
+                    </Button>
+                  </article>
+                ))
+              )}
+            </Panel>
+          )}
+
+          {page === 'sessions' && (
+            <Panel title="Live session schedule, topics & instructor attendance">
+              <p className="pbs-muted">
+                Update the session discussion topic for students and record your live instructor attendance check-in.
+              </p>
+              {!filteredSessions.length ? (
+                <Empty title="No live sessions scheduled for your assigned courses yet" />
+              ) : (
+                <div className="pbs-live-stack">
+                  {filteredSessions.map((s) => (
+                    <article className="pbs-calendar-card" key={s.id}>
+                      <div className="pbs-section-top">
+                        <div>
+                          <p className="pbs-muted pbs-small">{s.courseTitle} · {dateTimeLabel(s.startsAt)}</p>
+                          <h3 style={{ margin: '2px 0' }}>{s.title}</h3>
+                          <div className="pbs-assignment-chips">
+                            {s.batches.map((b) => <span className="pbs-assignment-chip" key={b.id}>{b.name}</span>)}
+                          </div>
+                        </div>
+                        <div className="pbs-actions">
+                          {s.checkedInAt ? <Status value="Attended" /> : <Status value={s.status} />}
+                          {s.meetUrl && (
+                            <a className="pbs-button pbs-button-outline" href={s.meetUrl} target="_blank" rel="noopener noreferrer">
+                              <ExtIcon size={14} /> Join link
+                            </a>
+                          )}
+                          <Button quiet onClick={() => setDialog({ kind: 'edit-topic', session: s })}>Edit topic</Button>
+                          <Button onClick={() => setDialog({ kind: 'checkin', session: s })}>
+                            <ClipboardCheck size={15} /> {s.checkedInAt ? 'Checked in' : 'Mark attendance'}
+                          </Button>
+                        </div>
+                      </div>
+                      <div className="pbs-topic-box">
+                        <strong>Discussion topic:</strong> {s.topic || 'Not set yet'}
+                        {s.topicNotes && <p className="pbs-muted pbs-small" style={{ margin: '4px 0 0' }}>{s.topicNotes}</p>}
+                      </div>
+                      {s.checkedInAt && (
+                        <p className="pbs-muted pbs-small" style={{ margin: 0 }}>
+                          <Clock size={12} style={{ verticalAlign: '-1px', marginRight: 4 }} />
+                          Attendance recorded at {dateTimeLabel(s.checkedInAt)}{s.checkInNote ? ` · ${s.checkInNote}` : ''}
+                        </p>
+                      )}
+                    </article>
+                  ))}
+                </div>
+              )}
+            </Panel>
+          )}
+
+          {page === 'messages' && (
+            <Panel title="Student doubts & Q&A">
+              {!filteredMessages.length ? (
+                <Empty title="No student questions yet">Questions asked by students in your assigned courses will appear here.</Empty>
+              ) : (
+                <div className="pbs-live-stack">
+                  {filteredMessages.map((m) => (
+                    <article className="pbs-ticket-card" key={m.id}>
+                      <div className="pbs-section-top">
+                        <div>
+                          <span className="pbs-category-pill">{m.courseTitle}</span>
+                          <h3 style={{ margin: '6px 0 2px' }}>{m.subject || 'Course question'}</h3>
+                          <p className="pbs-muted pbs-small">
+                            {m.senderRole === 'student' ? `Asked by ${m.studentName} (${m.studentEmail})` : `Reply by ${m.senderName} to ${m.studentName}`} · {dateTimeLabel(m.createdAt)}
+                          </p>
+                        </div>
+                        {m.senderRole === 'student' && (
+                          <Button onClick={() => setDialog({ kind: 'reply-msg', msg: m })}>
+                            <Send size={14} /> Reply to student
+                          </Button>
+                        )}
+                      </div>
+                      <p className="pbs-ticket-msg-body">{m.body}</p>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </Panel>
+          )}
+        </div>
+      )}
+
+      {dialog?.kind === 'add-module' && (
         <DialogForm
-          title={dialog.module ? 'Rename module' : 'Add module'}
-          detail={dialog.course.title}
-          submit={dialog.module ? 'Save module' : 'Add module'}
-          onClose={() => setDialog(undefined)}
+          title="Add course module"
+          submit="Create module"
+          onClose={close}
           onSubmit={async (form) => {
-            if (dialog.module) {
-              await send(`/instructor/courses/${dialog.course.id}/modules/${dialog.module.id}`, { title: value(form, 'title') }, 'PATCH');
-              await saved('Module renamed.');
-            } else {
-              await send(`/instructor/courses/${dialog.course.id}/modules`, { title: value(form, 'title') });
-              await saved('Module added.');
-            }
+            await send(`/instructor/courses/${dialog.courseId}/modules`, { title: value(form, 'title') });
+            await saved('Module added.');
           }}
         >
-          <Input label="Module title" name="title" defaultValue={dialog.module?.title} maxLength={160} required />
+          <Input label="Module title" name="title" maxLength={160} required placeholder="e.g. Module 03 — HVAC Ductwork & Coordination" />
         </DialogForm>
       )}
 
-      {dialog?.kind === 'video' && (
+      {dialog?.kind === 'edit-module' && (
         <DialogForm
-          title={dialog.lesson ? 'Edit video lesson' : 'Add video lesson'}
-          detail={dialog.course.title}
-          submit={dialog.lesson ? 'Save video' : 'Add video'}
-          wide
-          onClose={() => setDialog(undefined)}
+          title="Rename module"
+          submit="Save title"
+          onClose={close}
           onSubmit={async (form) => {
-            const modId = dialog.lesson ? dialog.moduleId : value(form, 'moduleId');
-            await send(`/instructor/courses/${dialog.course.id}/modules/${modId}/lessons`, {
+            await send(`/instructor/courses/${dialog.courseId}/modules/${dialog.mod.id}`, { title: value(form, 'title') }, 'PATCH');
+            await saved('Module renamed.');
+          }}
+        >
+          <Input label="Module title" name="title" defaultValue={dialog.mod.title} maxLength={160} required />
+        </DialogForm>
+      )}
+
+      {dialog?.kind === 'add-video' && (
+        <DialogForm
+          title={dialog.lesson ? `Edit video — ${dialog.lesson.title}` : 'Add video lesson'}
+          submit={dialog.lesson ? 'Save video' : 'Add video'}
+          onClose={close}
+          onSubmit={async (form) => {
+            await send(`/instructor/courses/${dialog.courseId}/modules/${dialog.moduleId}/lessons`, {
+              replaceId: dialog.lesson?.id || '',
               title: value(form, 'title'),
+              url: value(form, 'url'),
               duration: value(form, 'duration'),
               description: value(form, 'description'),
-              url: value(form, 'url'),
-              ...(dialog.lesson ? { replaceId: dialog.lesson.id } : {}),
             });
             await saved(dialog.lesson ? 'Video lesson updated.' : 'Video lesson added.');
           }}
         >
-          {!dialog.lesson && (
-            <Field label="Module">
-              <select name="moduleId" defaultValue={dialog.moduleId || dialog.course.modules[0]?.id} required>
-                {dialog.course.modules.map((m) => <option key={m.id} value={m.id}>{m.title}</option>)}
-              </select>
-            </Field>
-          )}
-          <div className="pbs-form-grid">
-            <Input label="Lesson title" name="title" defaultValue={dialog.lesson?.title} maxLength={160} required />
-            <Input label="Duration (optional)" name="duration" defaultValue={dialog.lesson?.duration} placeholder="e.g. 45 min" maxLength={40} />
-          </div>
-          <Input
-            label="Video link (OneDrive, YouTube, Vimeo, or direct MP4/WebM HTTPS URL)"
-            name="url"
-            type="url"
-            defaultValue={dialog.lesson?.playback.source || ''}
-            required={!dialog.lesson}
-            note={dialog.lesson ? 'Leave blank to keep the current video.' : 'Connected OneDrive video links stream securely inside the PBS player.'}
-          />
+          <Input label="Lesson title" name="title" defaultValue={dialog.lesson?.title} maxLength={160} required />
+          <Input label="Video link (YouTube, Vimeo, Google Drive, OneDrive, or MP4)" name="url" type="url" defaultValue={dialog.lesson?.url} maxLength={1000} required={!dialog.lesson} />
+          <Input label="Duration (optional)" name="duration" defaultValue={dialog.lesson?.duration} maxLength={40} placeholder="e.g. 28 min" />
           <Field label="Lesson notes (optional)">
             <textarea name="description" rows={3} maxLength={3000} defaultValue={dialog.lesson?.description} />
           </Field>
         </DialogForm>
       )}
 
-      {dialog?.kind === 'resource' && (
+      {dialog?.kind === 'add-resource' && data && (
         <DialogForm
-          title="Add practice file / resource"
-          detail={dialog.course.title}
+          title="Share practice resource"
           submit="Save resource"
-          wide
-          onClose={() => setDialog(undefined)}
+          onClose={close}
           onSubmit={async (form) => {
-            await send(`/instructor/courses/${dialog.course.id}/resources`, {
-              scope: value(form, 'scope'),
-              moduleId: value(form, 'moduleId'),
+            const cid = value(form, 'courseId') || dialog.courseId;
+            await send(`/instructor/courses/${cid}/resources`, {
+              scope: dialog.moduleId ? 'module' : 'course',
+              moduleId: dialog.moduleId || null,
               title: value(form, 'title'),
-              description: value(form, 'description'),
-              kind: value(form, 'kind'),
+              kind: value(form, 'kind') || 'model',
               url: value(form, 'url'),
+              description: value(form, 'description'),
               published: true,
             });
-            await saved('Practice file saved and published for students.');
+            await saved('Practice file saved.');
           }}
         >
-          <div className="pbs-form-grid">
-            <Field label="Applies to">
-              <select name="scope" defaultValue="course">
-                <option value="course">Entire course</option>
-                {dialog.course.modules.length > 0 && <option value="module">One module</option>}
-              </select>
-            </Field>
-            <Field label="Module (if module-level)">
-              <select name="moduleId" defaultValue={dialog.course.modules[0]?.id || ''}>
-                <option value="">—</option>
-                {dialog.course.modules.map((m) => <option key={m.id} value={m.id}>{m.title}</option>)}
-              </select>
-            </Field>
-          </div>
-          <Input label="Resource title" name="title" maxLength={180} required />
-          <Field label="File type">
-            <select name="kind" defaultValue="model">
-              <option value="model">Practice model / ZIP / Revit file</option>
-              <option value="document">PDF / Notes / Sheet</option>
-              <option value="reference">Reference material</option>
+          <Field label="Course">
+            <select name="courseId" defaultValue={dialog.courseId}>
+              {data.courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
             </select>
           </Field>
-          <Input label="OneDrive / Google Drive / HTTPS link" name="url" type="url" required />
-          <Field label="Description (optional)">
-            <textarea name="description" rows={2} maxLength={2500} />
+          <Input label="Resource title" name="title" maxLength={180} required placeholder="e.g. Revit MEP Starter Template R25" />
+          <Field label="Type">
+            <select name="kind" defaultValue="model">
+              <option value="model">BIM / CAD Model</option>
+              <option value="document">Guide / Standard PDF</option>
+              <option value="reference">Reference Link</option>
+            </select>
+          </Field>
+          <Input label="Resource link (HTTPS)" name="url" type="url" maxLength={1000} required />
+          <Field label="Notes (optional)">
+            <textarea name="description" rows={3} maxLength={2500} />
           </Field>
         </DialogForm>
       )}
 
-      {dialog?.kind === 'topic' && (
+      {dialog?.kind === 'edit-topic' && (
         <DialogForm
-          title="Live session discussion topic"
-          detail={`${dialog.session.courseTitle} · ${dialog.session.title}`}
-          submit="Save discussion topic"
-          onClose={() => setDialog(undefined)}
+          title={`Live session topic — ${dialog.session.title}`}
+          submit="Save topic"
+          onClose={close}
           onSubmit={async (form) => {
             await send(`/instructor/live-classes/${dialog.session.id}/topic`, {
               topic: value(form, 'topic'),
               notes: value(form, 'notes'),
             }, 'PUT');
-            await saved('Discussion topic updated and visible to students.');
+            await saved('Live session topic updated.');
           }}
         >
-          <Input label="Topic to discuss in this session" name="topic" defaultValue={dialog.session.topic} maxLength={300} required placeholder="e.g. Chilled water piping routing & Navisworks clash resolution" />
-          <Field label="Agenda / student preparation notes (optional)">
-            <textarea name="notes" rows={3} maxLength={2000} defaultValue={dialog.session.topicNotes} placeholder="e.g. Keep Module 3 Revit model open during class." />
+          <Input label="Discussion topic" name="topic" defaultValue={dialog.session.topic} maxLength={300} required placeholder="e.g. Navisworks Clash Detection & MEP Hanger Coordination" />
+          <Field label="Session notes / agenda (optional)">
+            <textarea name="notes" rows={3} maxLength={2000} defaultValue={dialog.session.topicNotes} />
           </Field>
         </DialogForm>
       )}
 
       {dialog?.kind === 'checkin' && (
         <DialogForm
-          title="Mark instructor attendance"
-          detail={`${dialog.session.courseTitle} · ${dialog.session.title}`}
+          title={`Instructor attendance — ${dialog.session.title}`}
           submit="Confirm attendance"
-          onClose={() => setDialog(undefined)}
+          onClose={close}
           onSubmit={async (form) => {
-            await send(`/instructor/live-classes/${dialog.session.id}/checkin`, { note: value(form, 'note') });
-            await saved('Instructor attendance recorded for Admin tracking.');
+            await send(`/instructor/live-classes/${dialog.session.id}/checkin`, {
+              note: value(form, 'note'),
+            });
+            await saved('Live session attendance marked.');
           }}
         >
-          <p className="pbs-muted">Recording your check-in logs your live session attendance and timestamp on the Admin oversight dashboard.</p>
-          <Input label="Session remark (optional)" name="note" defaultValue={dialog.session.checkInNote} maxLength={400} placeholder="e.g. Completed Module 4 walkthrough & Q&A" />
+          <p className="pbs-muted">Course: <strong>{dialog.session.courseTitle}</strong> · {dateTimeLabel(dialog.session.startsAt)}</p>
+          <Input label="Attendance note (optional)" name="note" defaultValue={dialog.session.checkInNote} maxLength={400} placeholder="e.g. Conducted 90-min live walkthrough" />
         </DialogForm>
       )}
 
-      {dialog?.kind === 'reply' && (
+      {dialog?.kind === 'reply-msg' && (
         <DialogForm
-          title={`Message ${dialog.studentName}`}
-          detail={dialog.courseTitle}
+          title={`Reply to ${dialog.msg.studentName}`}
           submit="Send reply"
-          onClose={() => setDialog(undefined)}
+          onClose={close}
           onSubmit={async (form) => {
             await send('/instructor/messages', {
-              courseId: dialog.courseId,
-              studentId: dialog.studentId,
-              subject: value(form, 'subject'),
+              courseId: dialog.msg.courseId,
+              studentId: dialog.msg.studentId,
+              subject: `Re: ${dialog.msg.subject || 'Your question'}`.slice(0, 140),
               body: value(form, 'body'),
             });
-            await saved(`Reply sent to ${dialog.studentName}.`);
+            await saved('Reply sent to student.');
           }}
         >
-          <Input label="Subject" name="subject" defaultValue={dialog.subject || 'Instructor guidance'} maxLength={140} required />
+          <p className="pbs-muted"><strong>Student question:</strong> {dialog.msg.body}</p>
           <Field label="Your reply">
-            <textarea name="body" rows={4} maxLength={3000} required />
+            <textarea name="body" rows={4} maxLength={3000} required placeholder="Write a helpful answer for the student…" />
           </Field>
         </DialogForm>
       )}
-    </>
+
+      {dialog?.kind === 'profile' && <AdminProfileForm account={account} onClose={close} onSaved={async (u) => { onAccount(u); await saved('Profile updated.'); }} />}
+      {dialog?.kind === 'password' && <PasswordForm account={account} onClose={close} onSaved={async (u) => { onAccount(u); await saved('Password updated.'); }} />}
+      {dialog?.kind === 'help' && <HelpDialog onClose={close} />}
+    </WorkspaceChrome>
   );
 }
