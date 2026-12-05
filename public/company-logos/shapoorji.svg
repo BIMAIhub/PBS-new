@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 72" role="img" aria-label="Shapoorji Pallonji">
+  <g transform="translate(14,14)">
+    <rect x="0" y="4" width="36" height="36" rx="8" fill="#004B8D"/>
+    <text x="18" y="28" text-anchor="middle" font-family="Georgia, serif" font-size="19" font-weight="700" fill="#D4A94D">SP</text>
+    <text x="46" y="21" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="800" letter-spacing="0.9" fill="#004B8D">SHAPOORJI</text>
+    <text x="46" y="36" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" letter-spacing="1.1" fill="#3B556B">PALLONJI</text>
+  </g>
+</svg>

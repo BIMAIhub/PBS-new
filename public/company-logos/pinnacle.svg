@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 72" role="img" aria-label="Pinnacle Infotech">
+  <g transform="translate(18,14)">
+    <polygon points="18,4 36,38 24,38 18,24 12,38 0,38" fill="#0E4B8E"/>
+    <polygon points="18,14 25,28 11,28" fill="#F37021"/>
+    <text x="45" y="28" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="800" letter-spacing="0.2" fill="#0E4B8E">Pinnacle</text>
+    <text x="46" y="40" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="700" letter-spacing="2" fill="#176BB7">INFOTECH</text>
+  </g>
+</svg>
