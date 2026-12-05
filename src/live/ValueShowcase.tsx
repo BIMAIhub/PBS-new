@@ -1,5 +1,6 @@
 import { Gift } from 'lucide-react';
 import { HIRING_COMPANIES, type CompanyLogo } from './company-logos';
+import { ExploreFeedbackAndCertificate } from './PastFeedback';
 import './value-showcase.css';
 
 const ROW_ONE = HIRING_COMPANIES.slice(0, 7);
@@ -63,7 +64,7 @@ export function PbsValueShowcase({ compact = false }: { compact?: boolean }) {
         <div className="pbs-editorial-stat">
           <strong>₹2,000</strong>
           <span>Welcome Kit Free</span>
-          <small>Templates, datasets &amp; career kit</small>
+          <small>Branded Box, Bottle, Bag &amp; Pen Drive</small>
         </div>
         <div className="pbs-editorial-stat">
           <strong>Pocket Fee</strong>
@@ -124,12 +125,14 @@ export function PbsValueShowcase({ compact = false }: { compact?: boolean }) {
         </article>
         <article className="pbs-editorial-pillar">
           <span className="pbs-pillar-num">03 · WELCOME KIT WORTH ₹2,000</span>
-          <h3>Complimentary Student Welcome Kit</h3>
+          <h3>Full Branded Welcome Kit Gift Box</h3>
           <p>
-            Every enrolled student receives our curated ₹2,000 Welcome Kit packed with BIM templates, families, practice sheets, and interview prep guides.
+            Every enrolled student receives our official PBS Welcome Kit box containing a branded insulated steel bottle, laptop backpack/bag, and USB pen drive with templates &amp; families.
           </p>
         </article>
       </div>
+
+      {!compact && <ExploreFeedbackAndCertificate />}
     </section>
   );
 }
