@@ -1,114 +1,123 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 594" role="img" aria-label="Sample Pragmatic BIM Solution Certificate of Completion">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 840" role="img" aria-label="Official Pragmatic BIM Solution Certificate of Completion">
   <defs>
-    <linearGradient id="certNavy" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#0A1D30"/>
-      <stop offset="100%" stop-color="#133355"/>
+    <linearGradient id="bgSky" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#EEF6FC"/>
+      <stop offset="100%" stop-color="#E2EFF9"/>
     </linearGradient>
-    <linearGradient id="certGold" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#F1D388"/>
-      <stop offset="50%" stop-color="#D4A94D"/>
-      <stop offset="100%" stop-color="#A87D28"/>
+    <linearGradient id="sideSky" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#D2E6F5"/>
+      <stop offset="100%" stop-color="#C2DDF0"/>
     </linearGradient>
-    <linearGradient id="certPaper" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#FFFDF8"/>
-      <stop offset="100%" stop-color="#F6EFE0"/>
+    <linearGradient id="goldBar" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#E6BF5A"/>
+      <stop offset="50%" stop-color="#CFA33D"/>
+      <stop offset="100%" stop-color="#B68928"/>
     </linearGradient>
   </defs>
 
-  <!-- Outer Navy Frame -->
-  <rect width="840" height="594" rx="14" fill="url(#certNavy)"/>
-  <!-- Inner Cream Certificate Sheet -->
-  <rect x="20" y="20" width="800" height="554" rx="8" fill="url(#certPaper)"/>
-  <!-- Double Ornamental Gold Borders -->
-  <rect x="30" y="30" width="780" height="534" rx="5" fill="none" stroke="url(#certGold)" stroke-width="2.4"/>
-  <rect x="38" y="38" width="764" height="518" rx="3" fill="none" stroke="#176BB7" stroke-width="0.9" opacity="0.45"/>
+  <!-- Outer soft paper mat -->
+  <rect width="1120" height="840" fill="#EFF4F8"/>
+  <!-- Inner certificate sheet -->
+  <rect x="26" y="22" width="1068" height="796" fill="url(#bgSky)"/>
+  <!-- Left light sky-blue panel -->
+  <rect x="26" y="22" width="322" height="796" fill="url(#sideSky)"/>
 
-  <!-- Geometric Architectural Corner Accents -->
-  <path d="M30,72 L30,30 L72,30" fill="none" stroke="#0A1D30" stroke-width="4.5"/>
-  <path d="M768,30 L810,30 L810,72" fill="none" stroke="#0A1D30" stroke-width="4.5"/>
-  <path d="M30,522 L30,564 L72,564" fill="none" stroke="#0A1D30" stroke-width="4.5"/>
-  <path d="M768,564 L810,564 L810,522" fill="none" stroke="#0A1D30" stroke-width="4.5"/>
-
-  <!-- Left Blue & Gold Accent Ribbon -->
-  <rect x="38" y="38" width="12" height="518" fill="#176BB7"/>
-  <rect x="50" y="38" width="3.5" height="518" fill="url(#certGold)"/>
-
-  <!-- Header Navy Crest Band -->
-  <rect x="53.5" y="38" width="748.5" height="96" fill="url(#certNavy)"/>
-  <line x1="53.5" y1="134" x2="802" y2="134" stroke="url(#certGold)" stroke-width="3"/>
-
-  <!-- PBS Monogram Emblem -->
-  <g transform="translate(86, 56)">
-    <rect width="60" height="60" rx="12" fill="#176BB7" stroke="url(#certGold)" stroke-width="2"/>
-    <text x="30" y="38" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="900" letter-spacing="1.5" fill="#FFFFFF">PBS</text>
-  </g>
-  <text x="164" y="84" font-family="Arial, Helvetica, sans-serif" font-size="23" font-weight="800" letter-spacing="1" fill="#FFFFFF">PRAGMATIC BIM SOLUTION</text>
-  <text x="164" y="106" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="600" letter-spacing="2.2" fill="#E8CE8B">INDUSTRY-READY BIM &amp; AUTOMATION ACADEMY</text>
-
-  <!-- Verified Badge Top-Right -->
-  <rect x="618" y="64" width="158" height="44" rx="22" fill="#176BB7" stroke="url(#certGold)" stroke-width="1.5"/>
-  <text x="697" y="83" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="800" letter-spacing="1.2" fill="#F2D488">ONLINE VERIFIED</text>
-  <text x="697" y="98" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="9" fill="#FFFFFF">student.pragmaticbim.com</text>
-
-  <!-- Subtle diagonal SAMPLE watermark -->
-  <text x="430" y="350" text-anchor="middle" transform="rotate(-18 430 350)" font-family="Arial, Helvetica, sans-serif" font-size="84" font-weight="900" letter-spacing="14" fill="#0A1D30" opacity="0.045">SAMPLE</text>
-
-  <!-- Main Certificate Typography -->
-  <text x="430" y="180" text-anchor="middle" font-family="Georgia, serif" font-size="13" font-weight="700" letter-spacing="4" fill="#9E741F">CERTIFICATE OF COMPLETION</text>
-  <line x1="300" y1="192" x2="560" y2="192" stroke="url(#certGold)" stroke-width="1.4"/>
-
-  <text x="430" y="224" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#415C73">This is proudly presented to</text>
-
-  <text x="430" y="274" text-anchor="middle" font-family="Georgia, serif" font-size="38" font-weight="700" fill="#0A1D30">Your Full Name</text>
-  <line x1="210" y1="286" x2="650" y2="286" stroke="#176BB7" stroke-width="1.2" opacity="0.45"/>
-
-  <text x="430" y="316" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13.5" fill="#355068">for successfully completing practical industrial training and assessment in</text>
-
-  <text x="430" y="352" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="23" font-weight="800" letter-spacing="0.4" fill="#176BB7">Autodesk Revit BIM &amp; Automation Program</text>
-
-  <text x="430" y="382" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#526B80">Live Industrial Workflows · LOD 350–400 · Clash Coordination · ISO 19650 Standards</text>
-
-  <!-- Gold Seal + Signatures + QR Footer -->
-  <g transform="translate(96, 444)">
-    <line x1="0" y1="36" x2="176" y2="36" stroke="#0A1D30" stroke-width="1.2"/>
-    <text x="88" y="24" text-anchor="middle" font-family="Georgia, serif" font-style="italic" font-size="19" fill="#176BB7">Pragmatic BIM</text>
-    <text x="88" y="54" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#0A1D30">Lead BIM Mentor</text>
-    <text x="88" y="69" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="9.5" fill="#526B80">15+ Years Industry Experience</text>
+  <!-- Subtle architectural blueprint grid -->
+  <g stroke="#9CC0DB" stroke-width="0.6" opacity="0.28">
+    <line x1="26" y1="140" x2="1094" y2="140"/>
+    <line x1="26" y1="260" x2="1094" y2="260"/>
+    <line x1="26" y1="380" x2="1094" y2="380"/>
+    <line x1="26" y1="500" x2="1094" y2="500"/>
+    <line x1="26" y1="620" x2="1094" y2="620"/>
+    <line x1="26" y1="740" x2="1094" y2="740"/>
+    <line x1="186" y1="22" x2="186" y2="818"/>
+    <line x1="510" y1="22" x2="510" y2="818"/>
+    <line x1="680" y1="22" x2="680" y2="818"/>
+    <line x1="850" y1="22" x2="850" y2="818"/>
+    <line x1="1010" y1="22" x2="1010" y2="818"/>
   </g>
 
-  <!-- Center Gold Seal -->
-  <g transform="translate(430, 466)">
-    <circle cx="0" cy="0" r="40" fill="url(#certGold)"/>
-    <circle cx="0" cy="0" r="33" fill="#0A1D30" stroke="#F2D488" stroke-width="1.5"/>
-    <text x="0" y="-4" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10" font-weight="800" letter-spacing="1" fill="#F2D488">PBS</text>
-    <text x="0" y="9" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="7.2" font-weight="700" letter-spacing="0.8" fill="#FFFFFF">VERIFIED</text>
-    <text x="0" y="20" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="6.5" fill="#D4A94D">CREDENTIAL</text>
+  <!-- Subtle isometric MEP ducting blueprint sketch top-right & bottom-left -->
+  <g stroke="#7A9CB6" stroke-width="1.4" fill="none" opacity="0.34">
+    <path d="M840,65 L960,135 L960,235 L840,165 Z"/>
+    <path d="M960,135 L1070,72 L1070,172 L960,235"/>
+    <path d="M900,100 L1010,36 L1045,56 L935,120"/>
+    <path d="M980,224 L1065,274 L1094,256"/>
+    <path d="M40,695 L140,636 L220,682 L120,742 Z"/>
+    <path d="M140,636 L195,604 L275,650 L220,682"/>
+    <path d="M120,742 L215,796 L278,760"/>
   </g>
 
-  <!-- Right Signature -->
-  <g transform="translate(520, 444)">
-    <line x1="0" y1="36" x2="160" y2="36" stroke="#0A1D30" stroke-width="1.2"/>
-    <text x="80" y="24" text-anchor="middle" font-family="Georgia, serif" font-style="italic" font-size="18" fill="#0A1D30">Program Director</text>
-    <text x="80" y="54" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#0A1D30">Academic Office · PBS</text>
-    <text x="80" y="69" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="9.5" fill="#526B80">Credential ID: PBS-CERT-XXXX</text>
+  <!-- Crisp gold vertical divider -->
+  <rect x="348" y="22" width="4" height="796" fill="url(#goldBar)"/>
+  <!-- Outer slate-blue hairline frame -->
+  <rect x="26" y="22" width="1068" height="796" fill="none" stroke="#6D8FA8" stroke-width="2"/>
+
+  <!-- Top-left PBS emblem + academy name -->
+  <g transform="translate(62, 62)">
+    <rect width="58" height="58" rx="14" fill="#0B2239" stroke="#C8A042" stroke-width="2"/>
+    <text x="29" y="40" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="31" font-weight="900" fill="#FFFFFF">P</text>
+  </g>
+  <text x="132" y="88" font-family="Arial, Helvetica, sans-serif" font-size="18.5" font-weight="800" fill="#142B42">Pragmatic BIM Solution</text>
+  <text x="132" y="109" font-family="Arial, Helvetica, sans-serif" font-size="12.5" fill="#4A6780">BIM learning &amp; professional practice</text>
+
+  <!-- Left sidebar metadata -->
+  <text x="62" y="274" font-family="Arial, Helvetica, sans-serif" font-size="12.5" font-weight="700" letter-spacing="0.9" fill="#5D7B93">CREDENTIAL REFERENCE</text>
+  <text x="62" y="302" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="800" fill="#142B42">PBS-CERT-SAMPLE2026</text>
+
+  <text x="62" y="352" font-family="Arial, Helvetica, sans-serif" font-size="12.5" font-weight="700" letter-spacing="0.9" fill="#5D7B93">TRAINING COMPLETED</text>
+  <text x="62" y="378" font-family="Arial, Helvetica, sans-serif" font-size="15.5" font-weight="800" fill="#142B42">1 Nov 2026</text>
+
+  <text x="62" y="428" font-family="Arial, Helvetica, sans-serif" font-size="12.5" font-weight="700" letter-spacing="0.9" fill="#5D7B93">TRAINING RECORD</text>
+  <text x="62" y="454" font-family="Arial, Helvetica, sans-serif" font-size="15.5" font-weight="800" fill="#142B42">Verified offline completion</text>
+
+  <!-- Bottom-left PBS AUTHORIZED RECORD Circular Seal -->
+  <g transform="translate(178, 638)">
+    <circle cx="0" cy="0" r="64" fill="#14324E" stroke="url(#goldBar)" stroke-width="5"/>
+    <circle cx="0" cy="0" r="54" fill="none" stroke="#E5C062" stroke-width="1.3" opacity="0.8"/>
+    <circle cx="0" cy="0" r="36" fill="#0E273F" stroke="#E5C062" stroke-width="1.4"/>
+    <text x="0" y="-42" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10" font-weight="800" letter-spacing="1.6" fill="#F0CD72">PBS · AUTHORIZED</text>
+    <text x="0" y="9" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="25" font-weight="900" letter-spacing="1" fill="#F0CD72">PBS</text>
+    <text x="0" y="51" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10.5" font-weight="800" letter-spacing="1.8" fill="#F0CD72">RECORD</text>
   </g>
 
-  <!-- QR Verification Stamp Mock -->
-  <g transform="translate(716, 440)">
-    <rect width="62" height="62" rx="6" fill="#FFFFFF" stroke="#0A1D30" stroke-width="1.4"/>
-    <rect x="8" y="8" width="16" height="16" fill="#0A1D30"/>
-    <rect x="11" y="11" width="10" height="10" fill="#FFFFFF"/>
-    <rect x="14" y="14" width="4" height="4" fill="#0A1D30"/>
-    <rect x="38" y="8" width="16" height="16" fill="#0A1D30"/>
-    <rect x="41" y="11" width="10" height="10" fill="#FFFFFF"/>
-    <rect x="44" y="14" width="4" height="4" fill="#0A1D30"/>
-    <rect x="8" y="38" width="16" height="16" fill="#0A1D30"/>
-    <rect x="11" y="41" width="10" height="10" fill="#FFFFFF"/>
-    <rect x="14" y="44" width="4" height="4" fill="#0A1D30"/>
-    <rect x="30" y="28" width="6" height="6" fill="#176BB7"/>
-    <rect x="40" y="34" width="8" height="8" fill="#0A1D30"/>
-    <rect x="30" y="44" width="10" height="8" fill="#0A1D30"/>
-    <rect x="46" y="46" width="8" height="8" fill="#176BB7"/>
-    <text x="31" y="75" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="7.5" font-weight="700" fill="#0A1D30">SCAN TO VERIFY</text>
+  <!-- Main right panel content -->
+  <text x="404" y="108" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="800" letter-spacing="1.2" fill="#B68928">CERTIFICATE OF COMPLETION</text>
+
+  <text x="404" y="210" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#1E3A54">This certificate is awarded to</text>
+
+  <text x="404" y="284" font-family="Arial, Helvetica, sans-serif" font-size="50" font-weight="800" fill="#142B42">Your Full Name</text>
+  <rect x="404" y="298" width="445" height="4" rx="2" fill="#E0B44C"/>
+
+  <text x="404" y="368" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#2A4660">has completed verified offline training in</text>
+
+  <text x="404" y="426" font-family="Arial, Helvetica, sans-serif" font-size="33" font-weight="800" fill="#142B42">Autodesk Revit MEP</text>
+
+  <!-- Gold square bullet + duration (no box) -->
+  <rect x="404" y="468" width="12" height="12" rx="2" fill="#D4A94D"/>
+  <text x="426" y="481" font-family="Arial, Helvetica, sans-serif" font-size="21" fill="#2A4660">6 months of training</text>
+
+  <text x="404" y="534" font-family="Arial, Helvetica, sans-serif" font-size="16.5" fill="#2F4A63">This credential recognizes the learner's successful training with Pragmatic</text>
+  <text x="404" y="558" font-family="Arial, Helvetica, sans-serif" font-size="16.5" fill="#2F4A63">BIM Solution and records the completion of the program.</text>
+
+  <!-- Subtle horizontal divider above signatures -->
+  <line x1="404" y1="604" x2="1040" y2="604" stroke="#C0D5E6" stroke-width="1.3"/>
+
+  <!-- Two Authorized Signatories -->
+  <g transform="translate(404, 622)">
+    <path d="M22,52 C30,10 38,54 46,24 C52,48 64,26 78,42 C92,32 106,42 128,38" fill="none" stroke="#18324B" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <line x1="0" y1="62" x2="188" y2="62" stroke="#5D7B93" stroke-width="1.5"/>
+    <text x="0" y="88" font-family="Arial, Helvetica, sans-serif" font-size="16.5" font-weight="800" fill="#142B42">Academic Director</text>
+    <text x="0" y="109" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#4A6780">Authorized signatory</text>
   </g>
+
+  <g transform="translate(674, 622)">
+    <path d="M24,48 C34,14 48,46 62,24 C74,44 88,18 104,40 C118,32 132,38 152,32" fill="none" stroke="#18324B" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <line x1="0" y1="62" x2="210" y2="62" stroke="#5D7B93" stroke-width="1.5"/>
+    <text x="0" y="88" font-family="Arial, Helvetica, sans-serif" font-size="16.5" font-weight="800" fill="#142B42">Authorized signatory</text>
+    <text x="0" y="109" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#4A6780">Pragmatic BIM Solution</text>
+  </g>
+
+  <!-- Footer -->
+  <text x="404" y="794" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#4A6780">Issued 29 Nov 2026  |  info@pragmaticbim.com</text>
 </svg>

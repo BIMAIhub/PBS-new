@@ -1,7 +1,7 @@
 import type { Express } from 'express';
 import { requireAccount } from './auth.js';
 import { type Database, type WritableDatabase, makeId, now, transaction } from './database.js';
-import { audit, saveSetting, setting } from './academy-data.js';
+import { audit, certificateTemplate } from './academy-data.js';
 import { publicBranding } from './branding.js';
 import { badRequest, conflict, emailAddress, field, integer, limitAttempts, notFound, route } from './http.js';
 import { httpsLink, phoneNumber } from './inputs.js';
@@ -41,18 +41,16 @@ export interface PastStudentFeedbackItem {
 }
 
 const MAX_PHOTO_CHARS = 320_000;
-const MAX_SHOWCASE_IMAGE_CHARS = 1_600_000;
 const THANKS_COOLDOWN_MS = 12 * 60 * 60 * 1000;
-const WELCOME_KIT_SETTING_KEY = 'showcase_welcome_kit_image';
 
-function sanitizePhotoDataUrl(input: unknown, maxChars = MAX_PHOTO_CHARS): string {
+function sanitizePhotoDataUrl(input: unknown): string {
   if (typeof input !== 'string' || !input.trim()) return '';
   const trimmed = input.trim();
-  if (trimmed.length > maxChars) {
-    throw badRequest(maxChars > 500_000 ? 'Image is too large. Choose a JPG, PNG, or WebP under 1 MB.' : 'Student photo is too large. Choose an image under 200 KB.');
+  if (trimmed.length > MAX_PHOTO_CHARS) {
+    throw badRequest('Student photo is too large. Choose an image under 200 KB.');
   }
   if (!/^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) {
-    throw badRequest('Upload a valid JPG, PNG, or WebP image.');
+    throw badRequest('Upload a valid JPG, PNG, or WebP photo.');
   }
   return trimmed;
 }
@@ -68,7 +66,7 @@ async function ensureHostedVideoColumn(db: WritableDatabase) {
     }
     columnChecked = true;
   } catch {
-    // Table may already have column or be newly initialized
+    // Table already has column or is newly created
   }
 }
 
@@ -151,8 +149,8 @@ async function sendBrochureThankYouEmail(
       '- 50+ Students Placed across DAR, WSP, AECOM, Stantec, Zamil, Neilsoft, Pinnacle, Jacobs, Ramboll, AtkinsRealis, Mott MacDonald, L&T, Arup & Shapoorji Pallonji.',
       '- 15+ Years Experienced Industry Mentors guiding real production BIM workflows (Revit, Navisworks, Clash Coordination, LOD 350-400 & ISO 19650).',
       `- Pocket-Friendly Course Fee (${feeText}) vs. overpriced INR 2,50,000+ market programs.`,
-      '- FREE Official PBS Welcome Kit Worth INR 2,000 — includes our branded Gift Set with PBS Laptop Backpack, Insulated Steel Bottle, Diary, Travel Tumbler & Branded USB Pen Drive with BIM templates.',
-      '- Verified Online Certificate of Completion with QR verification & LinkedIn credential support.',
+      '- FREE Official PBS Welcome Kit Worth INR 2,000 included on enrollment.',
+      '- Official Online Verified Certificate of Completion with unique PBS-CERT credential ID & LinkedIn verification.',
       '',
       'Explore batch dates, syllabus, student portrait video reviews, and apply online anytime:',
       courseUrl,
@@ -191,45 +189,7 @@ export function mountShowcaseFeedback(
     next();
   });
 
-  // 2. Public & Admin Branded Welcome Kit Image (Explore Courses + Brochure PDF)
-  app.get('/api/public/showcase-assets/welcome-kit', route(async (_req, res) => {
-    const dataUrl = await setting(db, WELCOME_KIT_SETTING_KEY);
-    if (!dataUrl) {
-      res.status(404).end();
-      return;
-    }
-    const match = dataUrl.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
-    if (!match) {
-      res.status(404).end();
-      return;
-    }
-    const buf = Buffer.from(match[2], 'base64');
-    res.set('Content-Type', match[1] === 'image/jpg' ? 'image/jpeg' : match[1]);
-    res.set('Cache-Control', 'public, max-age=600');
-    res.send(buf);
-  }));
-
-  app.put('/api/admin/showcase-assets/welcome-kit', route(async (req, res) => {
-    const admin = await requireAccount(db, req, 'admin');
-    const image = sanitizePhotoDataUrl(req.body?.image, MAX_SHOWCASE_IMAGE_CHARS);
-    if (!image) throw badRequest('Select a Welcome Kit image to upload.');
-    await transaction(db, async (tx) => {
-      await saveSetting(tx, WELCOME_KIT_SETTING_KEY, image);
-      await audit(tx, admin.id, 'Updated Welcome Kit showcase image', '', 'Shown on Explore Courses & Brochure PDF');
-    });
-    res.json({ saved: true, url: `/api/public/showcase-assets/welcome-kit?v=${Date.now()}` });
-  }));
-
-  app.delete('/api/admin/showcase-assets/welcome-kit', route(async (req, res) => {
-    const admin = await requireAccount(db, req, 'admin');
-    await transaction(db, async (tx) => {
-      await saveSetting(tx, WELCOME_KIT_SETTING_KEY, '');
-      await audit(tx, admin.id, 'Reset Welcome Kit showcase image', '', 'Reverted to default');
-    });
-    res.status(204).end();
-  }));
-
-  // 3. Delete Lead Student Data (Single & Bulk)
+  // 2. Delete Lead Student Data (Single & Bulk)
   app.delete('/api/admin/leads/:id', route(async (req, res) => {
     const admin = await requireAccount(db, req, 'admin');
     const id = field(req.params.id, 'lead ID', 80);
@@ -260,11 +220,11 @@ export function mountShowcaseFeedback(
     res.json({ deleted: removed });
   }));
 
-  // 4. Public Showcase Data for Explore Courses & Brochure PDF
-  //    Deduplicates text-only Explore cards so video-featured students are NOT repeated below.
+  // 3. Public Showcase Data for Explore Courses & Brochure PDF
+  //    Includes the real saved PBS certificateTemplate (with logo & signatory assets) for pixel-exact sample rendering.
   app.get('/api/public/showcase-feedback', route(async (_req, res) => {
     await ensureHostedVideoColumn(db);
-    const [videoRows, exploreRows, brochureRows, courseRows, customKit] = await Promise.all([
+    const [videoRows, exploreRows, brochureRows, courseRows, sampleTemplate] = await Promise.all([
       db
         .prepare(`SELECT * FROM past_student_feedback
           WHERE status = 'approved' AND featured_video = 1 AND (hosted_video_url <> '' OR video_url <> '')
@@ -281,7 +241,7 @@ export function mountShowcaseFeedback(
           ORDER BY display_order ASC, created_at DESC LIMIT 5`)
         .all(),
       db.prepare('SELECT id, title FROM courses WHERE published = 1 ORDER BY created_at DESC').all(),
-      setting(db, WELCOME_KIT_SETTING_KEY),
+      certificateTemplate(db, ''),
     ]);
 
     const videos = videoRows.map((r) => shapeFeedback(r, false));
@@ -298,12 +258,11 @@ export function mountShowcaseFeedback(
       exploreReviews,
       brochureReviews: brochureRows.map((r) => shapeFeedback(r, false)),
       courses: courseRows.map((c) => ({ id: String(c.id), title: String(c.title) })),
-      hasCustomWelcomeKit: Boolean(customKit),
-      welcomeKitImageUrl: customKit ? `/api/public/showcase-assets/welcome-kit?v=${customKit.length}` : '/brochure-assets/welcome-kit.svg',
+      sampleTemplate,
     });
   }));
 
-  // 5. Public Shareable Past-Student Feedback Submission (/feedback)
+  // 4. Public Shareable Past-Student Feedback Submission (/feedback)
   app.post('/api/public/past-feedback', limitAttempts(10, hosted ? db : undefined), route(async (req, res) => {
     await ensureHostedVideoColumn(db);
     const studentName = field(req.body?.studentName, 'full name', 120);
@@ -352,17 +311,16 @@ export function mountShowcaseFeedback(
     });
   }));
 
-  // 6. Admin Past-Student Feedback Management
+  // 5. Admin Past-Student Feedback Management
   app.get('/api/admin/past-feedback', route(async (req, res) => {
     await requireAccount(db, req, 'admin');
     await ensureHostedVideoColumn(db);
-    const [rows, courseRows, customKit] = await Promise.all([
+    const [rows, courseRows] = await Promise.all([
       db
         .prepare(`SELECT * FROM past_student_feedback
           ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END, display_order ASC, created_at DESC LIMIT 200`)
         .all(),
       db.prepare('SELECT id, title FROM courses ORDER BY created_at DESC').all(),
-      setting(db, WELCOME_KIT_SETTING_KEY),
     ]);
     const items = rows.map((r) => shapeFeedback(r, true));
     res.json({
@@ -375,8 +333,6 @@ export function mountShowcaseFeedback(
         featuredBrochure: items.filter((i) => i.status === 'approved' && i.featuredBrochure && i.textFeedback).length,
       },
       shareUrl: `${portalOrigin(req)}/feedback`,
-      hasCustomWelcomeKit: Boolean(customKit),
-      welcomeKitImageUrl: customKit ? `/api/public/showcase-assets/welcome-kit?v=${customKit.length}` : '/brochure-assets/welcome-kit.svg',
     });
   }));
 
@@ -512,7 +468,7 @@ export function mountShowcaseFeedback(
     res.status(204).end();
   }));
 
-  // 7. Circulate Feedback Link to Past Students by Email
+  // 6. Circulate Feedback Link to Past Students by Email
   app.post('/api/admin/past-feedback/send-invite', limitAttempts(10, hosted ? db : undefined), route(async (req, res) => {
     const admin = await requireAccount(db, req, 'admin');
     const senderId = await manualMailSender(db, admin.id);

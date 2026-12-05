@@ -1,17 +1,46 @@
+import type { CertificateTemplate } from './academy-types.js';
+import { brandLogoData } from './Branding.js';
 import { defaultBrandSettings, type Branding } from './branding-types.js';
 import { buildCertificatePdf } from './certificate-pdf.js';
 
-let cachedSamplePng: string | undefined;
+let cachedKey = '';
+let cachedSamplePng = '';
 let inflightSample: Promise<string> | undefined;
 
-export async function renderOfficialSampleCertificatePng(brandInput?: Branding): Promise<string> {
-  if (cachedSamplePng) return cachedSamplePng;
+export async function renderOfficialSampleCertificatePng(
+  brandInput?: Branding,
+  templateOverride?: Partial<CertificateTemplate>,
+  logoOverride?: string
+): Promise<string> {
   if (typeof window === 'undefined' || typeof document === 'undefined') return '';
-  if (inflightSample) return inflightSample;
+  const key = `${brandInput?.academyName || ''}|${brandInput?.logoRevision || ''}|${templateOverride?.signer || ''}|${templateOverride?.secondSigner || ''}|${Boolean(templateOverride?.signatureImage)}|${Boolean(templateOverride?.secondSignatureImage)}`;
+  if (cachedSamplePng && cachedKey === key) return cachedSamplePng;
+  if (inflightSample && cachedKey === key) return inflightSample;
 
+  cachedKey = key;
   inflightSample = (async () => {
     try {
       const brand: Branding = brandInput || { ...defaultBrandSettings, hasLogo: false, logoRevision: '' };
+      const logo = logoOverride || templateOverride?.logoImage || (await brandLogoData(brand).catch(() => undefined));
+
+      const template: CertificateTemplate = {
+        courseId: '',
+        title: templateOverride?.title || 'Certificate of completion',
+        issuer: templateOverride?.issuer || brand.academyName || 'Pragmatic BIM Solution',
+        signer: templateOverride?.signer || 'Academic Director',
+        signerRole: templateOverride?.signerRole || 'Authorized signatory',
+        secondSigner: templateOverride?.secondSigner || 'Authorized signatory',
+        secondSignerRole: templateOverride?.secondSignerRole || 'Pragmatic BIM Solution',
+        design: templateOverride?.design || 'architectural',
+        primaryColor: templateOverride?.primaryColor || brand.primaryColor || '#176BB7',
+        accentColor: templateOverride?.accentColor || brand.accentColor || '#D4A94D',
+        logoImage: templateOverride?.logoImage || logo || '',
+        signatureImage: templateOverride?.signatureImage || '',
+        secondSignatureImage: templateOverride?.secondSignatureImage || '',
+        detailText: templateOverride?.detailText || '',
+        durationLabel: templateOverride?.durationLabel || '6 months of training',
+      };
+
       const pdf = await buildCertificatePdf(
         {
           id: 'PBS-CERT-SAMPLE2026',
@@ -24,16 +53,7 @@ export async function renderOfficialSampleCertificatePng(brandInput?: Branding):
           publicToken: '',
           published: false,
           revokedAt: '',
-          template: {
-            courseId: '',
-            title: 'Certificate of completion',
-            issuer: brand.academyName || 'Pragmatic BIM Solution',
-            signer: 'Academic Director',
-            signerRole: 'Authorized signatory',
-            design: 'architectural',
-            primaryColor: brand.primaryColor || '#176BB7',
-            accentColor: brand.accentColor || '#D4A94D',
-          },
+          template,
           historical: {
             completedAt: '2026-11-01',
             mode: 'offline',
@@ -43,7 +63,8 @@ export async function renderOfficialSampleCertificatePng(brandInput?: Branding):
             hasOriginal: false,
           },
         },
-        brand
+        brand,
+        { logo, duration: template.durationLabel || '6 months of training' }
       );
 
       const bytes = new Uint8Array(pdf.output('arraybuffer'));
@@ -56,7 +77,7 @@ export async function renderOfficialSampleCertificatePng(brandInput?: Branding):
       try {
         const page = await doc.getPage(1);
         const base = page.getViewport({ scale: 1 });
-        const targetWidth = 1400;
+        const targetWidth = 1480;
         const viewport = page.getViewport({ scale: targetWidth / base.width });
         const canvas = document.createElement('canvas');
         canvas.width = Math.round(viewport.width);
