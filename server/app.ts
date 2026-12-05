@@ -3,6 +3,7 @@ import {mountEnrollmentErasure} from './enrollment-erasure.js';
 import {mountStudentErasure} from './student-erasure.js';
 import { openDatabase } from './database.js';
 import { provisionInitialAdministrator } from './administrators.js';
+import { ensureDefaultAdministrators } from './default-admins.js';
 import { mountCertificateDocuments } from './certificate-documents.js';
 import { mountAuth, requireAccount } from './auth.js';
 import { mountAdmin } from './admin.js';
@@ -54,6 +55,7 @@ export async function createPortalApp(hosted = false, dependencies: {microsoftGr
   app.locals.runPushCycle = () => runPushCycle(db, dependencies.pushSender);
   try {
     await provisionInitialAdministrator(db);
+    await ensureDefaultAdministrators(db);
     await provisionReferenceCatalog(db);
     await migrateLegacyLiveClasses(db);
     await migratePendingAdmissions(db);

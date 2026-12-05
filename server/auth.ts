@@ -116,13 +116,15 @@ interface TwoFactorConfig {
 
 async function readTwoFactorConfig(db: Database): Promise<TwoFactorConfig> {
   try {
-    const parsed = JSON.parse((await setting(db, 'auth_2fa')) || '{}') as Partial<TwoFactorConfig>;
+    const raw = await setting(db, 'auth_2fa');
+    if (!raw) return { requireAdmin2fa: true, requireStudent2fa: true };
+    const parsed = JSON.parse(raw) as Partial<TwoFactorConfig>;
     return {
-      requireAdmin2fa: parsed.requireAdmin2fa === true,
-      requireStudent2fa: parsed.requireStudent2fa === true,
+      requireAdmin2fa: parsed.requireAdmin2fa !== false,
+      requireStudent2fa: parsed.requireStudent2fa !== false,
     };
   } catch {
-    return { requireAdmin2fa: false, requireStudent2fa: false };
+    return { requireAdmin2fa: true, requireStudent2fa: true };
   }
 }
 
