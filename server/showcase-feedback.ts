@@ -1,7 +1,7 @@
 import type { Express } from 'express';
 import { requireAccount } from './auth.js';
 import { type Database, type WritableDatabase, makeId, now, transaction } from './database.js';
-import { audit } from './academy-data.js';
+import { audit, saveSetting, setting } from './academy-data.js';
 import { publicBranding } from './branding.js';
 import { badRequest, conflict, emailAddress, field, integer, limitAttempts, notFound, route } from './http.js';
 import { httpsLink, phoneNumber } from './inputs.js';
@@ -25,6 +25,8 @@ export interface PastStudentFeedbackItem {
   rating: number;
   textFeedback: string;
   videoUrl: string;
+  hostedVideoUrl: string;
+  playbackUrl: string;
   photo: string;
   consent: boolean;
   status: 'pending' | 'approved' | 'rejected';
@@ -39,21 +41,41 @@ export interface PastStudentFeedbackItem {
 }
 
 const MAX_PHOTO_CHARS = 320_000;
+const MAX_SHOWCASE_IMAGE_CHARS = 1_600_000;
 const THANKS_COOLDOWN_MS = 12 * 60 * 60 * 1000;
+const WELCOME_KIT_SETTING_KEY = 'showcase_welcome_kit_image';
 
-function sanitizePhotoDataUrl(input: unknown): string {
+function sanitizePhotoDataUrl(input: unknown, maxChars = MAX_PHOTO_CHARS): string {
   if (typeof input !== 'string' || !input.trim()) return '';
   const trimmed = input.trim();
-  if (trimmed.length > MAX_PHOTO_CHARS) {
-    throw badRequest('Student photo is too large. Choose an image under 200 KB.');
+  if (trimmed.length > maxChars) {
+    throw badRequest(maxChars > 500_000 ? 'Image is too large. Choose a JPG, PNG, or WebP under 1 MB.' : 'Student photo is too large. Choose an image under 200 KB.');
   }
   if (!/^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) {
-    throw badRequest('Upload a valid JPG, PNG, or WebP photo.');
+    throw badRequest('Upload a valid JPG, PNG, or WebP image.');
   }
   return trimmed;
 }
 
+let columnChecked = false;
+async function ensureHostedVideoColumn(db: WritableDatabase) {
+  if (columnChecked) return;
+  try {
+    const cols = await db.prepare('PRAGMA table_info(past_student_feedback)').all();
+    const hasCol = cols.some((c) => String(c.name) === 'hosted_video_url');
+    if (!hasCol) {
+      await db.prepare("ALTER TABLE past_student_feedback ADD COLUMN hosted_video_url TEXT NOT NULL DEFAULT ''").run();
+    }
+    columnChecked = true;
+  } catch {
+    // Table may already have column or be newly initialized
+  }
+}
+
 function shapeFeedback(row: Record<string, unknown>, includePrivate = false): PastStudentFeedbackItem {
+  const submittedVideo = String(row.video_url || '');
+  const hostedVideo = String(row.hosted_video_url || '');
+  const playback = hostedVideo || submittedVideo;
   return {
     id: String(row.id),
     studentName: String(row.student_name || ''),
@@ -69,7 +91,9 @@ function shapeFeedback(row: Record<string, unknown>, includePrivate = false): Pa
     placedAt: String(row.placed_at || ''),
     rating: Number(row.rating || 5),
     textFeedback: String(row.text_feedback || ''),
-    videoUrl: String(row.video_url || ''),
+    videoUrl: includePrivate ? submittedVideo : playback,
+    hostedVideoUrl: includePrivate ? hostedVideo : '',
+    playbackUrl: playback,
     photo: String(row.photo || ''),
     consent: Boolean(row.consent),
     status: (row.status as PastStudentFeedbackItem['status']) || 'pending',
@@ -127,10 +151,10 @@ async function sendBrochureThankYouEmail(
       '- 50+ Students Placed across DAR, WSP, AECOM, Stantec, Zamil, Neilsoft, Pinnacle, Jacobs, Ramboll, AtkinsRealis, Mott MacDonald, L&T, Arup & Shapoorji Pallonji.',
       '- 15+ Years Experienced Industry Mentors guiding real production BIM workflows (Revit, Navisworks, Clash Coordination, LOD 350-400 & ISO 19650).',
       `- Pocket-Friendly Course Fee (${feeText}) vs. overpriced INR 2,50,000+ market programs.`,
-      '- FREE Official PBS Welcome Kit Worth INR 2,000 — includes our branded Gift Box with PBS Insulated Steel Bottle, Laptop Backpack/Bag, and Branded USB Pen Drive loaded with templates & families.',
+      '- FREE Official PBS Welcome Kit Worth INR 2,000 — includes our branded Gift Set with PBS Laptop Backpack, Insulated Steel Bottle, Diary, Travel Tumbler & Branded USB Pen Drive with BIM templates.',
       '- Verified Online Certificate of Completion with QR verification & LinkedIn credential support.',
       '',
-      'Explore batch dates, syllabus, student video reviews, and apply online anytime:',
+      'Explore batch dates, syllabus, student portrait video reviews, and apply online anytime:',
       courseUrl,
       '',
       `Have questions about syllabus, career guidance, or upcoming batches? Simply reply to this email or write to ${brand.supportEmail}.`,
@@ -167,7 +191,45 @@ export function mountShowcaseFeedback(
     next();
   });
 
-  // 2. Delete Lead Student Data (Single & Bulk)
+  // 2. Public & Admin Branded Welcome Kit Image (Explore Courses + Brochure PDF)
+  app.get('/api/public/showcase-assets/welcome-kit', route(async (_req, res) => {
+    const dataUrl = await setting(db, WELCOME_KIT_SETTING_KEY);
+    if (!dataUrl) {
+      res.status(404).end();
+      return;
+    }
+    const match = dataUrl.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+    if (!match) {
+      res.status(404).end();
+      return;
+    }
+    const buf = Buffer.from(match[2], 'base64');
+    res.set('Content-Type', match[1] === 'image/jpg' ? 'image/jpeg' : match[1]);
+    res.set('Cache-Control', 'public, max-age=600');
+    res.send(buf);
+  }));
+
+  app.put('/api/admin/showcase-assets/welcome-kit', route(async (req, res) => {
+    const admin = await requireAccount(db, req, 'admin');
+    const image = sanitizePhotoDataUrl(req.body?.image, MAX_SHOWCASE_IMAGE_CHARS);
+    if (!image) throw badRequest('Select a Welcome Kit image to upload.');
+    await transaction(db, async (tx) => {
+      await saveSetting(tx, WELCOME_KIT_SETTING_KEY, image);
+      await audit(tx, admin.id, 'Updated Welcome Kit showcase image', '', 'Shown on Explore Courses & Brochure PDF');
+    });
+    res.json({ saved: true, url: `/api/public/showcase-assets/welcome-kit?v=${Date.now()}` });
+  }));
+
+  app.delete('/api/admin/showcase-assets/welcome-kit', route(async (req, res) => {
+    const admin = await requireAccount(db, req, 'admin');
+    await transaction(db, async (tx) => {
+      await saveSetting(tx, WELCOME_KIT_SETTING_KEY, '');
+      await audit(tx, admin.id, 'Reset Welcome Kit showcase image', '', 'Reverted to default');
+    });
+    res.status(204).end();
+  }));
+
+  // 3. Delete Lead Student Data (Single & Bulk)
   app.delete('/api/admin/leads/:id', route(async (req, res) => {
     const admin = await requireAccount(db, req, 'admin');
     const id = field(req.params.id, 'lead ID', 80);
@@ -198,18 +260,20 @@ export function mountShowcaseFeedback(
     res.json({ deleted: removed });
   }));
 
-  // 3. Public Showcase Data for Explore Courses & Brochure PDF (Top 5 Videos + Explore Reviews + Top 5 Brochure Reviews)
+  // 4. Public Showcase Data for Explore Courses & Brochure PDF
+  //    Deduplicates text-only Explore cards so video-featured students are NOT repeated below.
   app.get('/api/public/showcase-feedback', route(async (_req, res) => {
-    const [videoRows, exploreRows, brochureRows, courseRows] = await Promise.all([
+    await ensureHostedVideoColumn(db);
+    const [videoRows, exploreRows, brochureRows, courseRows, customKit] = await Promise.all([
       db
         .prepare(`SELECT * FROM past_student_feedback
-          WHERE status = 'approved' AND featured_video = 1 AND video_url <> ''
+          WHERE status = 'approved' AND featured_video = 1 AND (hosted_video_url <> '' OR video_url <> '')
           ORDER BY display_order ASC, created_at DESC LIMIT 5`)
         .all(),
       db
         .prepare(`SELECT * FROM past_student_feedback
           WHERE status = 'approved' AND show_on_explore = 1 AND text_feedback <> ''
-          ORDER BY display_order ASC, created_at DESC LIMIT 24`)
+          ORDER BY display_order ASC, created_at DESC LIMIT 30`)
         .all(),
       db
         .prepare(`SELECT * FROM past_student_feedback
@@ -217,18 +281,31 @@ export function mountShowcaseFeedback(
           ORDER BY display_order ASC, created_at DESC LIMIT 5`)
         .all(),
       db.prepare('SELECT id, title FROM courses WHERE published = 1 ORDER BY created_at DESC').all(),
+      setting(db, WELCOME_KIT_SETTING_KEY),
     ]);
 
+    const videos = videoRows.map((r) => shapeFeedback(r, false));
+    const videoIds = new Set(videos.map((v) => v.id));
+    const videoNameKeys = new Set(videos.map((v) => `${v.studentName.trim().toLowerCase()}|${v.courseTitle.trim().toLowerCase()}`));
+
+    // Exclude any person already displayed in the Portrait Video Feedback strip
+    const exploreReviews = exploreRows
+      .map((r) => shapeFeedback(r, false))
+      .filter((item) => !videoIds.has(item.id) && !videoNameKeys.has(`${item.studentName.trim().toLowerCase()}|${item.courseTitle.trim().toLowerCase()}`));
+
     res.json({
-      videos: videoRows.map((r) => shapeFeedback(r, false)),
-      exploreReviews: exploreRows.map((r) => shapeFeedback(r, false)),
+      videos,
+      exploreReviews,
       brochureReviews: brochureRows.map((r) => shapeFeedback(r, false)),
       courses: courseRows.map((c) => ({ id: String(c.id), title: String(c.title) })),
+      hasCustomWelcomeKit: Boolean(customKit),
+      welcomeKitImageUrl: customKit ? `/api/public/showcase-assets/welcome-kit?v=${customKit.length}` : '/brochure-assets/welcome-kit.svg',
     });
   }));
 
-  // 4. Public Shareable Past-Student Feedback Submission (/feedback)
+  // 5. Public Shareable Past-Student Feedback Submission (/feedback)
   app.post('/api/public/past-feedback', limitAttempts(10, hosted ? db : undefined), route(async (req, res) => {
+    await ensureHostedVideoColumn(db);
     const studentName = field(req.body?.studentName, 'full name', 120);
     const email = req.body?.email ? emailAddress(req.body.email) : '';
     const phone = phoneNumber(req.body?.phone);
@@ -243,12 +320,12 @@ export function mountShowcaseFeedback(
     const placedAt = placed ? field(req.body?.placedAt, 'placement date / timeline', 80, false) : '';
     const rating = integer(req.body?.rating ?? 5, 'rating', 1, 5);
     const textFeedback = field(req.body?.textFeedback, 'text feedback', 2000, false);
-    const videoUrl = httpsLink(req.body?.videoUrl, 'video feedback link', false);
+    const videoUrl = httpsLink(req.body?.videoUrl, 'portrait video feedback link', false);
     const photo = sanitizePhotoDataUrl(req.body?.photo);
     const consent = req.body?.consent === true;
 
     if (!textFeedback && !videoUrl) {
-      throw badRequest('Please write your text feedback or share a video feedback link.');
+      throw badRequest('Please write your text feedback or share a portrait video feedback link.');
     }
     if (!consent) {
       throw badRequest('Please confirm consent so PBS can review and publish your feedback.');
@@ -259,10 +336,10 @@ export function mountShowcaseFeedback(
     await db
       .prepare(`INSERT INTO past_student_feedback (
         id, student_name, email, phone, qualification, course_id, course_title, completed_at,
-        placed, company, role_title, placed_at, rating, text_feedback, video_url, photo,
+        placed, company, role_title, placed_at, rating, text_feedback, video_url, hosted_video_url, photo,
         consent, status, show_on_explore, featured_video, featured_brochure, display_order,
         source, reviewed_by, reviewed_at, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'pending', 0, 0, 0, 100, 'public', '', '', ?, ?)`)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, 1, 'pending', 0, 0, 0, 100, 'public', '', '', ?, ?)`)
       .run(
         id, studentName, email, phone, qualification, courseId, courseTitle, completedAt,
         Number(placed), company, roleTitle, placedAt, rating, textFeedback, videoUrl, photo,
@@ -271,19 +348,21 @@ export function mountShowcaseFeedback(
 
     res.status(201).json({
       id,
-      message: 'Thank you! Your feedback has been submitted for PBS Admin review.',
+      message: 'Thank you! Your feedback has been submitted for PBS Admin review. Our team will archive your video to PBS Drive before publishing.',
     });
   }));
 
-  // 5. Admin Past-Student Feedback Management (View, Add, Approve, Toggle Top 5 Video / Top 5 Brochure / Explore, Delete)
+  // 6. Admin Past-Student Feedback Management
   app.get('/api/admin/past-feedback', route(async (req, res) => {
     await requireAccount(db, req, 'admin');
-    const [rows, courseRows] = await Promise.all([
+    await ensureHostedVideoColumn(db);
+    const [rows, courseRows, customKit] = await Promise.all([
       db
         .prepare(`SELECT * FROM past_student_feedback
           ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END, display_order ASC, created_at DESC LIMIT 200`)
         .all(),
       db.prepare('SELECT id, title FROM courses ORDER BY created_at DESC').all(),
+      setting(db, WELCOME_KIT_SETTING_KEY),
     ]);
     const items = rows.map((r) => shapeFeedback(r, true));
     res.json({
@@ -292,15 +371,18 @@ export function mountShowcaseFeedback(
       counts: {
         pending: items.filter((i) => i.status === 'pending').length,
         approved: items.filter((i) => i.status === 'approved').length,
-        featuredVideos: items.filter((i) => i.status === 'approved' && i.featuredVideo && i.videoUrl).length,
+        featuredVideos: items.filter((i) => i.status === 'approved' && i.featuredVideo && Boolean(i.playbackUrl)).length,
         featuredBrochure: items.filter((i) => i.status === 'approved' && i.featuredBrochure && i.textFeedback).length,
       },
       shareUrl: `${portalOrigin(req)}/feedback`,
+      hasCustomWelcomeKit: Boolean(customKit),
+      welcomeKitImageUrl: customKit ? `/api/public/showcase-assets/welcome-kit?v=${customKit.length}` : '/brochure-assets/welcome-kit.svg',
     });
   }));
 
   app.post('/api/admin/past-feedback', route(async (req, res) => {
     const admin = await requireAccount(db, req, 'admin');
+    await ensureHostedVideoColumn(db);
     const studentName = field(req.body?.studentName, 'student name', 120);
     const email = req.body?.email ? emailAddress(req.body.email) : '';
     const phone = phoneNumber(req.body?.phone);
@@ -315,12 +397,14 @@ export function mountShowcaseFeedback(
     const placedAt = placed ? field(req.body?.placedAt, 'placement date', 80, false) : '';
     const rating = integer(req.body?.rating ?? 5, 'rating', 1, 5);
     const textFeedback = field(req.body?.textFeedback, 'text feedback', 2000, false);
-    const videoUrl = httpsLink(req.body?.videoUrl, 'video feedback link', false);
+    const videoUrl = httpsLink(req.body?.videoUrl, 'student video link', false);
+    const hostedVideoUrl = httpsLink(req.body?.hostedVideoUrl, 'PBS Drive hosted video link', false);
     const photo = sanitizePhotoDataUrl(req.body?.photo);
-    if (!textFeedback && !videoUrl) throw badRequest('Enter text feedback or a video feedback link.');
+    const hasVideo = Boolean(hostedVideoUrl || videoUrl);
+    if (!textFeedback && !hasVideo) throw badRequest('Enter text feedback or a portrait video link.');
 
     const showOnExplore = req.body?.showOnExplore !== false;
-    const featuredVideo = Boolean(videoUrl) && req.body?.featuredVideo === true;
+    const featuredVideo = hasVideo && req.body?.featuredVideo === true;
     const featuredBrochure = Boolean(textFeedback) && req.body?.featuredBrochure === true;
     const displayOrder = integer(req.body?.displayOrder ?? 10, 'display order', 1, 999);
 
@@ -328,8 +412,8 @@ export function mountShowcaseFeedback(
     const stamp = now();
     await transaction(db, async (tx) => {
       if (featuredVideo) {
-        const count = Number((await tx.prepare("SELECT COUNT(*) AS n FROM past_student_feedback WHERE status = 'approved' AND featured_video = 1 AND video_url <> ''").get())?.n || 0);
-        if (count >= 5) throw conflict('Maximum 5 student video testimonials can be featured on Explore Courses. Unselect one first.');
+        const count = Number((await tx.prepare("SELECT COUNT(*) AS n FROM past_student_feedback WHERE status = 'approved' AND featured_video = 1 AND (hosted_video_url <> '' OR video_url <> '')").get())?.n || 0);
+        if (count >= 5) throw conflict('Maximum 5 portrait student videos can be featured on Explore Courses. Unselect one first.');
       }
       if (featuredBrochure) {
         const count = Number((await tx.prepare("SELECT COUNT(*) AS n FROM past_student_feedback WHERE status = 'approved' AND featured_brochure = 1 AND text_feedback <> ''").get())?.n || 0);
@@ -338,13 +422,13 @@ export function mountShowcaseFeedback(
       await tx
         .prepare(`INSERT INTO past_student_feedback (
           id, student_name, email, phone, qualification, course_id, course_title, completed_at,
-          placed, company, role_title, placed_at, rating, text_feedback, video_url, photo,
+          placed, company, role_title, placed_at, rating, text_feedback, video_url, hosted_video_url, photo,
           consent, status, show_on_explore, featured_video, featured_brochure, display_order,
           source, reviewed_by, reviewed_at, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'approved', ?, ?, ?, ?, 'admin', ?, ?, ?, ?)`)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'approved', ?, ?, ?, ?, 'admin', ?, ?, ?, ?)`)
         .run(
           id, studentName, email, phone, qualification, courseId, courseTitle, completedAt,
-          Number(placed), company, roleTitle, placedAt, rating, textFeedback, videoUrl, photo,
+          Number(placed), company, roleTitle, placedAt, rating, textFeedback, videoUrl, hostedVideoUrl, photo,
           Number(showOnExplore), Number(featuredVideo), Number(featuredBrochure), displayOrder,
           admin.id, stamp, stamp, stamp
         );
@@ -356,6 +440,7 @@ export function mountShowcaseFeedback(
 
   app.patch('/api/admin/past-feedback/:id', route(async (req, res) => {
     const admin = await requireAccount(db, req, 'admin');
+    await ensureHostedVideoColumn(db);
     const existing = await db.prepare('SELECT * FROM past_student_feedback WHERE id = ?').get(req.params.id);
     if (!existing) throw notFound('This feedback entry is unavailable.');
 
@@ -375,19 +460,21 @@ export function mountShowcaseFeedback(
     const placedAt = placed ? (req.body?.placedAt !== undefined ? field(req.body.placedAt, 'placement date', 80, false) : String(existing.placed_at)) : '';
     const rating = req.body?.rating !== undefined ? integer(req.body.rating, 'rating', 1, 5) : Number(existing.rating);
     const textFeedback = req.body?.textFeedback !== undefined ? field(req.body.textFeedback, 'text feedback', 2000, false) : String(existing.text_feedback);
-    const videoUrl = req.body?.videoUrl !== undefined ? httpsLink(req.body.videoUrl, 'video link', false) : String(existing.video_url);
+    const videoUrl = req.body?.videoUrl !== undefined ? httpsLink(req.body.videoUrl, 'student video link', false) : String(existing.video_url);
+    const hostedVideoUrl = req.body?.hostedVideoUrl !== undefined ? httpsLink(req.body.hostedVideoUrl, 'PBS Drive hosted video link', false) : String(existing.hosted_video_url || '');
     const photo = req.body?.photo !== undefined ? sanitizePhotoDataUrl(req.body.photo) : String(existing.photo);
+    const hasVideo = Boolean(hostedVideoUrl || videoUrl);
 
     const showOnExplore = status === 'approved' ? (req.body?.showOnExplore !== undefined ? Boolean(req.body.showOnExplore) : Boolean(existing.show_on_explore)) : false;
-    const featuredVideo = status === 'approved' && Boolean(videoUrl) ? (req.body?.featuredVideo !== undefined ? Boolean(req.body.featuredVideo) : Boolean(existing.featured_video)) : false;
+    const featuredVideo = status === 'approved' && hasVideo ? (req.body?.featuredVideo !== undefined ? Boolean(req.body.featuredVideo) : Boolean(existing.featured_video)) : false;
     const featuredBrochure = status === 'approved' && Boolean(textFeedback) ? (req.body?.featuredBrochure !== undefined ? Boolean(req.body.featuredBrochure) : Boolean(existing.featured_brochure)) : false;
     const displayOrder = req.body?.displayOrder !== undefined ? integer(req.body.displayOrder, 'display order', 1, 999) : Number(existing.display_order ?? 100);
     const stamp = now();
 
     await transaction(db, async (tx) => {
       if (featuredVideo) {
-        const count = Number((await tx.prepare("SELECT COUNT(*) AS n FROM past_student_feedback WHERE id <> ? AND status = 'approved' AND featured_video = 1 AND video_url <> ''").get(existing.id))?.n || 0);
-        if (count >= 5) throw conflict('Maximum 5 student video testimonials can be featured on Explore Courses. Unselect another video first.');
+        const count = Number((await tx.prepare("SELECT COUNT(*) AS n FROM past_student_feedback WHERE id <> ? AND status = 'approved' AND featured_video = 1 AND (hosted_video_url <> '' OR video_url <> '')").get(existing.id))?.n || 0);
+        if (count >= 5) throw conflict('Maximum 5 portrait student videos can be featured on Explore Courses. Unselect another video first.');
       }
       if (featuredBrochure) {
         const count = Number((await tx.prepare("SELECT COUNT(*) AS n FROM past_student_feedback WHERE id <> ? AND status = 'approved' AND featured_brochure = 1 AND text_feedback <> ''").get(existing.id))?.n || 0);
@@ -397,14 +484,14 @@ export function mountShowcaseFeedback(
         .prepare(`UPDATE past_student_feedback SET
           student_name = ?, qualification = ?, course_id = ?, course_title = ?, completed_at = ?,
           placed = ?, company = ?, role_title = ?, placed_at = ?, rating = ?,
-          text_feedback = ?, video_url = ?, photo = ?, status = ?,
+          text_feedback = ?, video_url = ?, hosted_video_url = ?, photo = ?, status = ?,
           show_on_explore = ?, featured_video = ?, featured_brochure = ?, display_order = ?,
           reviewed_by = ?, reviewed_at = ?, updated_at = ?
           WHERE id = ?`)
         .run(
           studentName, qualification, courseId, courseTitle, completedAt,
           Number(placed), company, roleTitle, placedAt, rating,
-          textFeedback, videoUrl, photo, status,
+          textFeedback, videoUrl, hostedVideoUrl, photo, status,
           Number(showOnExplore), Number(featuredVideo), Number(featuredBrochure), displayOrder,
           admin.id, stamp, stamp, existing.id
         );
@@ -425,7 +512,7 @@ export function mountShowcaseFeedback(
     res.status(204).end();
   }));
 
-  // 6. Circulate Feedback Link to Past Students by Email
+  // 7. Circulate Feedback Link to Past Students by Email
   app.post('/api/admin/past-feedback/send-invite', limitAttempts(10, hosted ? db : undefined), route(async (req, res) => {
     const admin = await requireAccount(db, req, 'admin');
     const senderId = await manualMailSender(db, admin.id);
@@ -466,9 +553,9 @@ export function mountShowcaseFeedback(
         `Hello ${name},`,
         '',
         `We are proud of your journey with ${brand.academyName}!`,
-        'Could you spare 2 minutes to share your text or short video feedback along with your course completion & placement journey? Your story inspires upcoming BIM engineers and may be featured on our Explore Courses page and official Course Brochure.',
+        'Could you spare 2 minutes to share your text review and a short vertical/portrait video (9:16 phone recording) about your training & placement journey? Your story inspires upcoming BIM engineers and may be featured on our Explore Courses page and official Course Brochure.',
         '',
-        'Submit your text or video feedback directly here (no login required):',
+        'Submit your text or portrait video feedback directly here (no login required):',
         feedbackUrl,
         '',
         'Thank you for being part of the PBS community!',

@@ -1,145 +1,160 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 340" role="img" aria-label="Pragmatic BIM Solution Welcome Kit worth INR 2,000 featuring branded box, insulated bottle, laptop backpack and USB pen drive">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 560" role="img" aria-label="Pragmatic BIM Solution Executive Welcome Kit worth INR 2,000 featuring matte-black branded backpack, insulated steel bottle, leather diary, travel tumbler, pen, USB pen drive, keychain and desk stand">
   <defs>
-    <linearGradient id="wkBg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#0A1D30"/>
-      <stop offset="55%" stop-color="#112E4D"/>
-      <stop offset="100%" stop-color="#0A1D30"/>
+    <linearGradient id="studioWall" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#D8D2CB"/>
+      <stop offset="50%" stop-color="#C8C1B8"/>
+      <stop offset="100%" stop-color="#B5ACA2"/>
     </linearGradient>
-    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#F2D488"/>
+    <linearGradient id="sunBeam" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#FFFDF9" stop-opacity="0.45"/>
+      <stop offset="55%" stop-color="#F6F1EA" stop-opacity="0.1"/>
+      <stop offset="100%" stop-color="#9A9086" stop-opacity="0.22"/>
+    </linearGradient>
+    <linearGradient id="pedestalTop" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#F6F4F0"/>
+      <stop offset="100%" stop-color="#E4E0DA"/>
+    </linearGradient>
+    <linearGradient id="pedestalFront" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#E5E1DB"/>
+      <stop offset="100%" stop-color="#CFC9C1"/>
+    </linearGradient>
+    <linearGradient id="matteBlack" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#35373B"/>
+      <stop offset="45%" stop-color="#1D1F22"/>
+      <stop offset="100%" stop-color="#0E1012"/>
+    </linearGradient>
+    <linearGradient id="bottleBlack" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0F1114"/>
+      <stop offset="28%" stop-color="#3A3D42"/>
+      <stop offset="52%" stop-color="#1E2024"/>
+      <stop offset="100%" stop-color="#0A0B0D"/>
+    </linearGradient>
+    <linearGradient id="goldBrand" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F5DA8D"/>
       <stop offset="50%" stop-color="#D4A94D"/>
-      <stop offset="100%" stop-color="#B0842D"/>
+      <stop offset="100%" stop-color="#AE8228"/>
     </linearGradient>
-    <linearGradient id="bottleBody" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#081726"/>
-      <stop offset="32%" stop-color="#173D66"/>
-      <stop offset="68%" stop-color="#0E2945"/>
-      <stop offset="100%" stop-color="#06121E"/>
+    <linearGradient id="chromeRim" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#8B9198"/>
+      <stop offset="35%" stop-color="#F7F9FB"/>
+      <stop offset="68%" stop-color="#C4CBD2"/>
+      <stop offset="100%" stop-color="#767D85"/>
     </linearGradient>
-    <linearGradient id="bagBody" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#1B3C5E"/>
-      <stop offset="60%" stop-color="#0E253D"/>
-      <stop offset="100%" stop-color="#081626"/>
-    </linearGradient>
-    <linearGradient id="metalGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#F3F7FB"/>
-      <stop offset="50%" stop-color="#B8C7D6"/>
-      <stop offset="100%" stop-color="#7E93A8"/>
-    </linearGradient>
-    <filter id="softShadow" x="-15%" y="-15%" width="130%" height="130%">
-      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#030A12" flood-opacity="0.45"/>
+    <filter id="studioShadow" x="-15%" y="-15%" width="135%" height="135%">
+      <feDropShadow dx="4" dy="12" stdDeviation="10" flood-color="#171412" flood-opacity="0.34"/>
     </filter>
   </defs>
 
-  <!-- Premium Navy Card Backdrop -->
-  <rect width="840" height="340" rx="18" fill="url(#wkBg)"/>
-  <rect x="8" y="8" width="824" height="324" rx="13" fill="none" stroke="url(#goldGrad)" stroke-width="1.5" opacity="0.65"/>
-  <rect x="14" y="14" width="812" height="312" rx="10" fill="none" stroke="#D4A94D" stroke-width="0.6" opacity="0.35"/>
+  <!-- Studio Architectural Backdrop matching reference photo -->
+  <rect width="900" height="560" fill="url(#studioWall)"/>
+  <polygon points="0,0 520,0 320,560 0,560" fill="url(#sunBeam)"/>
+  <rect x="610" y="0" width="290" height="390" fill="#B9B0A6" opacity="0.35"/>
 
-  <!-- Subtle architectural grid watermark -->
-  <g stroke="#176BB7" stroke-width="0.6" opacity="0.14">
-    <line x1="0" y1="85" x2="840" y2="85"/>
-    <line x1="0" y1="170" x2="840" y2="170"/>
-    <line x1="0" y1="255" x2="840" y2="255"/>
-    <line x1="210" y1="0" x2="210" y2="340"/>
-    <line x1="420" y1="0" x2="420" y2="340"/>
-    <line x1="630" y1="0" x2="630" y2="340"/>
+  <!-- White Architectural Pedestals -->
+  <rect x="0" y="422" width="900" height="138" fill="#E8E4DF"/>
+  <!-- Left Lower Pedestal -->
+  <rect x="34" y="382" width="320" height="122" fill="url(#pedestalFront)"/>
+  <polygon points="34,382 62,366 354,366 354,382" fill="url(#pedestalTop)"/>
+  <!-- Right Elevated Pedestal -->
+  <rect x="354" y="336" width="516" height="168" fill="url(#pedestalFront)"/>
+  <polygon points="354,336 378,318 870,318 870,336" fill="url(#pedestalTop)"/>
+
+  <!-- 1. EXECUTIVE MATTE-BLACK BACKPACK WITH PBS BRANDING -->
+  <g transform="translate(48, 62)" filter="url(#studioShadow)">
+    <!-- Top shoulder straps -->
+    <path d="M74,40 C78,4 114,4 118,40" fill="none" stroke="#181A1D" stroke-width="24" stroke-linecap="round"/>
+    <path d="M174,40 C178,4 214,4 218,40" fill="none" stroke="#181A1D" stroke-width="24" stroke-linecap="round"/>
+    <!-- Padded top handle -->
+    <path d="M106,36 C122,12 172,12 188,36" fill="none" stroke="#292C30" stroke-width="14" stroke-linecap="round"/>
+    <!-- Main body -->
+    <rect x="26" y="38" width="242" height="304" rx="54" fill="url(#matteBlack)" stroke="#3D4046" stroke-width="1.4"/>
+    <!-- Zip seams -->
+    <line x1="60" y1="128" x2="234" y2="128" stroke="#0C0D0F" stroke-width="3.5"/>
+    <rect x="76" y="128" width="7" height="16" rx="2" fill="url(#chromeRim)"/>
+    <line x1="60" y1="262" x2="234" y2="262" stroke="#0C0D0F" stroke-width="3.5"/>
+    <rect x="76" y="262" width="7" height="15" rx="2" fill="url(#chromeRim)"/>
+    <!-- Official PBS Emblem + Brand Typography -->
+    <g transform="translate(123, 146)">
+      <rect width="48" height="48" rx="11" fill="#176BB7" stroke="url(#goldBrand)" stroke-width="2"/>
+      <text x="24" y="32" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="900" fill="#FFFFFF">P</text>
+    </g>
+    <text x="147" y="218" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="800" letter-spacing="0.6" fill="url(#goldBrand)">Pragmatic</text>
+    <text x="147" y="241" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" letter-spacing="0.4" fill="#F2F5F8">BIM Solution</text>
   </g>
 
-  <!-- Header Ribbon -->
-  <rect x="28" y="24" width="232" height="26" rx="13" fill="url(#goldGrad)"/>
-  <text x="144" y="41" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="800" letter-spacing="1.1" fill="#0A1D30">FREE WELCOME KIT · WORTH INR 2,000</text>
-  <text x="276" y="42" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" letter-spacing="0.4" fill="#EFE7D5">PRAGMATIC BIM SOLUTION — OFFICIAL BRANDED STUDENT SET</text>
-
-  <!-- Floor glow -->
-  <ellipse cx="420" cy="278" rx="355" ry="18" fill="#040D17" opacity="0.6"/>
-
-  <!-- 1. PBS PREMIUM GIFT BOX -->
-  <g transform="translate(46, 86)" filter="url(#softShadow)">
-    <!-- Open lid tilted back -->
-    <polygon points="16,38 148,18 176,42 44,62" fill="#173D66" stroke="#D4A94D" stroke-width="1.3"/>
-    <text x="95" y="43" text-anchor="middle" transform="rotate(-8 95 43)" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="800" letter-spacing="1.2" fill="#F2D488">PRAGMATIC BIM</text>
-    <!-- Box inner cream lining -->
-    <polygon points="16,66 148,46 176,68 44,88" fill="#EFE7D5"/>
-    <!-- Box front face -->
-    <polygon points="16,66 44,88 44,174 16,152" fill="#0C2238" stroke="#D4A94D" stroke-width="1"/>
-    <polygon points="44,88 176,68 176,154 44,174" fill="#123152" stroke="#D4A94D" stroke-width="1.2"/>
-    <!-- Gold ribbon band -->
-    <polygon points="104,79 118,77 118,163 104,165" fill="url(#goldGrad)" opacity="0.9"/>
-    <!-- Brand crest on box -->
-    <rect x="64" y="103" width="92" height="38" rx="5" fill="#0A1D30" stroke="#D4A94D" stroke-width="1.1"/>
-    <text x="110" y="120" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="800" letter-spacing="2" fill="#F2D488">PBS</text>
-    <text x="110" y="133" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="7.2" font-weight="700" letter-spacing="0.9" fill="#EFE7D5">WELCOME BOX</text>
-  </g>
-  <text x="140" y="294" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#F2D488">Branded Gift Box</text>
-  <text x="140" y="310" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10" fill="#C2D5E6">Premium Navy &amp; Gold Packaging</text>
-
-  <!-- 2. PBS INSULATED STEEL BOTTLE -->
-  <g transform="translate(278, 72)" filter="url(#softShadow)">
-    <!-- Cap loop -->
-    <path d="M40,12 C40,2 68,2 68,12" fill="none" stroke="url(#goldGrad)" stroke-width="4" stroke-linecap="round"/>
+  <!-- 2. MATTE-BLACK INSULATED STEEL BOTTLE -->
+  <g transform="translate(414, 74)" filter="url(#studioShadow)">
+    <!-- Carry strap -->
+    <path d="M40,38 C6,72 6,162 24,200 C36,204 42,188 42,162" fill="none" stroke="#9EA4AA" stroke-width="6.5" stroke-linecap="round"/>
     <!-- Cap -->
-    <rect x="36" y="12" width="36" height="18" rx="4" fill="url(#goldGrad)"/>
-    <!-- Bottle neck -->
-    <path d="M38,30 L70,30 L80,54 L28,54 Z" fill="url(#bottleBody)"/>
-    <!-- Bottle body -->
-    <rect x="26" y="52" width="56" height="138" rx="12" fill="url(#bottleBody)" stroke="#29598A" stroke-width="1"/>
-    <!-- Gold collar ring -->
-    <rect x="26" y="58" width="56" height="5" fill="url(#goldGrad)"/>
-    <rect x="26" y="176" width="56" height="4" fill="url(#goldGrad)" opacity="0.8"/>
-    <!-- PBS vertical emblem -->
-    <circle cx="54" cy="108" r="18" fill="none" stroke="url(#goldGrad)" stroke-width="1.6"/>
-    <text x="54" y="113" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="800" letter-spacing="1" fill="#F2D488">PBS</text>
-    <text x="54" y="140" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="6.8" font-weight="700" letter-spacing="0.9" fill="#E6EFF7">PRAGMATIC</text>
-    <text x="54" y="150" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="6.8" font-weight="700" letter-spacing="0.9" fill="#D4A94D">BIM SOLUTION</text>
-    <!-- Highlight sheen -->
-    <rect x="34" y="68" width="5" height="102" rx="2.5" fill="#FFFFFF" opacity="0.16"/>
+    <rect x="34" y="6" width="52" height="32" rx="6" fill="url(#bottleBlack)"/>
+    <!-- Neck slope -->
+    <path d="M36,38 L84,38 L100,82 L20,82 Z" fill="url(#bottleBlack)"/>
+    <!-- Main cylinder -->
+    <rect x="18" y="78" width="84" height="178" rx="14" fill="url(#bottleBlack)"/>
+    <!-- Vertical PBS Branding -->
+    <text x="53" y="172" text-anchor="middle" transform="rotate(-90 53 172)" font-family="Arial, Helvetica, sans-serif" font-size="15.5" font-weight="800" letter-spacing="0.7" fill="url(#goldBrand)">Pragmatic</text>
+    <text x="72" y="172" text-anchor="middle" transform="rotate(-90 72 172)" font-family="Arial, Helvetica, sans-serif" font-size="13.5" font-weight="700" letter-spacing="0.5" fill="#F5F7FA">BIM Solution</text>
   </g>
-  <text x="332" y="294" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#F2D488">Insulated Steel Bottle</text>
-  <text x="332" y="310" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10" fill="#C2D5E6">Matte Navy · Laser-Engraved PBS</text>
 
-  <!-- 3. PBS EXECUTIVE LAPTOP BACKPACK / BAG -->
-  <g transform="translate(454, 76)" filter="url(#softShadow)">
-    <!-- Top carry handle -->
-    <path d="M58,20 C58,4 106,4 106,20" fill="none" stroke="#D4A94D" stroke-width="5" stroke-linecap="round"/>
-    <!-- Shoulder strap hints -->
-    <path d="M22,42 C8,76 8,144 20,174" fill="none" stroke="#081626" stroke-width="9" stroke-linecap="round"/>
-    <path d="M142,42 C156,76 156,144 144,174" fill="none" stroke="#081626" stroke-width="9" stroke-linecap="round"/>
-    <!-- Main backpack silhouette -->
-    <rect x="20" y="18" width="124" height="168" rx="28" fill="url(#bagBody)" stroke="#2E5F8F" stroke-width="1.4"/>
-    <!-- Upper zip seam -->
-    <path d="M32,58 Q82,48 132,58" fill="none" stroke="#D4A94D" stroke-width="2" stroke-dasharray="4 2"/>
-    <!-- Front laptop pocket -->
-    <rect x="32" y="96" width="100" height="74" rx="14" fill="#0B1F34" stroke="#D4A94D" stroke-width="1.2"/>
-    <line x1="42" y1="114" x2="122" y2="114" stroke="#D4A94D" stroke-width="1.6"/>
-    <rect x="76" y="110" width="12" height="8" rx="2" fill="url(#goldGrad)"/>
-    <!-- PBS Metallic Brand Plaque -->
-    <rect x="48" y="66" width="68" height="22" rx="5" fill="#0A1D30" stroke="url(#goldGrad)" stroke-width="1.4"/>
-    <text x="82" y="81" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="800" letter-spacing="1.6" fill="#F2D488">PBS</text>
-    <text x="82" y="142" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="8" font-weight="700" letter-spacing="0.8" fill="#EFE7D5">PRAGMATIC BIM</text>
-    <text x="82" y="154" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="6.8" letter-spacing="0.9" fill="#9FC3E3">SOLUTION</text>
+  <!-- 3. EXECUTIVE LEATHER DIARY / NOTEBOOK -->
+  <g transform="translate(598, 122)" filter="url(#studioShadow)">
+    <rect x="0" y="0" width="196" height="216" rx="8" fill="url(#matteBlack)" stroke="#3C3F44" stroke-width="1.2"/>
+    <line x1="18" y1="6" x2="18" y2="210" stroke="#0B0C0E" stroke-width="2"/>
+    <!-- Magnetic Clasp -->
+    <rect x="136" y="92" width="70" height="28" rx="5" fill="#17191C" stroke="#4D5259" stroke-width="1.2"/>
+    <text x="171" y="111" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="800" letter-spacing="1.8" fill="url(#goldBrand)">PBS</text>
+    <!-- Subtle embossed corner mark -->
+    <text x="100" y="192" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="700" letter-spacing="1.6" fill="#7D838B">PRAGMATIC BIM SOLUTION</text>
   </g>
-  <text x="536" y="294" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#F2D488">PBS Laptop Backpack</text>
-  <text x="536" y="310" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10" fill="#C2D5E6">Padded Laptop &amp; Studio Bag</text>
 
-  <!-- 4. PBS USB PEN DRIVE (WITH TEMPLATES & FAMILIES) -->
-  <g transform="translate(674, 96)" filter="url(#softShadow)">
-    <!-- Keyring loop -->
-    <circle cx="52" cy="18" r="11" fill="none" stroke="url(#goldGrad)" stroke-width="3"/>
-    <!-- Main metallic/navy USB body -->
-    <rect x="28" y="26" width="48" height="96" rx="9" fill="#0E2945" stroke="url(#goldGrad)" stroke-width="1.8"/>
-    <!-- Swivel metallic clip -->
-    <path d="M23,46 C23,36 81,36 81,46 L81,126 C81,134 23,134 23,126 Z" fill="none" stroke="url(#metalGrad)" stroke-width="4.5"/>
-    <!-- USB connector -->
-    <rect x="37" y="122" width="30" height="32" rx="2" fill="url(#metalGrad)" stroke="#5E7388" stroke-width="1"/>
-    <rect x="43" y="132" width="6" height="8" rx="1" fill="#0A1D30"/>
-    <rect x="55" y="132" width="6" height="8" rx="1" fill="#0A1D30"/>
-    <!-- Brand engraving on USB -->
-    <text x="52" y="72" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="800" letter-spacing="1.4" fill="#F2D488">PBS</text>
-    <line x1="38" y1="80" x2="66" y2="80" stroke="#D4A94D" stroke-width="1"/>
-    <text x="52" y="94" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="7.5" font-weight="700" fill="#EFE7D5">BIM KIT</text>
-    <text x="52" y="106" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="6.8" fill="#8CC4F5">REVIT PACK</text>
+  <!-- 4. INSULATED TRAVEL TUMBLER / COFFEE MUG -->
+  <g transform="translate(116, 304)" filter="url(#studioShadow)">
+    <!-- Lid -->
+    <ellipse cx="70" cy="18" rx="64" ry="12" fill="#2A2D31"/>
+    <rect x="10" y="18" width="120" height="14" rx="4" fill="#1C1E22"/>
+    <!-- Chrome collar -->
+    <rect x="8" y="30" width="124" height="8" rx="2" fill="url(#chromeRim)"/>
+    <!-- Upper smooth body -->
+    <path d="M10,38 L130,38 L124,96 L16,96 Z" fill="url(#bottleBlack)"/>
+    <!-- Ribbed grip band -->
+    <path d="M16,96 L124,96 L116,174 L24,174 Z" fill="#17191C"/>
+    <!-- Lower tapered base -->
+    <path d="M24,174 L116,174 L110,214 C96,222 44,222 30,214 Z" fill="url(#bottleBlack)"/>
+    <text x="70" y="64" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="800" fill="url(#goldBrand)">Pragmatic</text>
+    <text x="70" y="81" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12.5" font-weight="700" fill="#F2F5F8">BIM Solution</text>
   </g>
-  <text x="726" y="294" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#F2D488">Branded Pen Drive</text>
-  <text x="726" y="310" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10" fill="#C2D5E6">Preloaded Templates &amp; Families</text>
+
+  <!-- 5. EXECUTIVE METAL PEN -->
+  <g transform="translate(364, 342)" filter="url(#studioShadow)">
+    <rect x="10" y="0" width="18" height="154" rx="6" fill="url(#bottleBlack)"/>
+    <rect x="6" y="12" width="4" height="58" rx="2" fill="url(#chromeRim)"/>
+    <rect x="10" y="78" width="18" height="6" fill="url(#chromeRim)"/>
+    <polygon points="10,154 28,154 19,182" fill="url(#chromeRim)"/>
+    <text x="19" y="48" text-anchor="middle" transform="rotate(-90 19 48)" font-family="Arial, Helvetica, sans-serif" font-size="10.5" font-weight="800" letter-spacing="1.2" fill="url(#goldBrand)">PBS</text>
+  </g>
+
+  <!-- 6. BRANDED USB PEN DRIVE & KEYCHAIN -->
+  <g transform="translate(490, 392)" filter="url(#studioShadow)">
+    <rect x="12" y="0" width="38" height="36" rx="4" fill="url(#chromeRim)"/>
+    <rect x="20" y="8" width="22" height="20" rx="2" fill="#D5D0C8"/>
+    <rect x="12" y="34" width="38" height="62" rx="4" fill="url(#matteBlack)"/>
+    <text x="31" y="66" text-anchor="middle" transform="rotate(-90 31 66)" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="800" letter-spacing="1.4" fill="url(#goldBrand)">PBS</text>
+    <circle cx="31" cy="114" r="22" fill="none" stroke="url(#chromeRim)" stroke-width="5.5"/>
+  </g>
+
+  <!-- 7. DESK PHONE / TABLET STAND -->
+  <g transform="translate(658, 366)" filter="url(#studioShadow)">
+    <path d="M18,0 L164,0 L182,146 C182,158 172,164 160,164 L120,164 C104,148 78,148 62,164 L22,164 C10,164 0,158 0,146 Z" fill="url(#matteBlack)" stroke="#3D4046" stroke-width="1.2"/>
+    <rect x="44" y="0" width="94" height="16" rx="5" fill="#2A2D31"/>
+    <text x="91" y="76" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="900" letter-spacing="1.8" fill="url(#goldBrand)">PBS</text>
+    <text x="91" y="102" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="800" fill="url(#goldBrand)">Pragmatic</text>
+    <text x="91" y="122" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13.5" font-weight="700" fill="#F2F5F8">BIM Solution</text>
+  </g>
+
+  <!-- Subtle Prestige Ribbon Top-Left -->
+  <g transform="translate(24, 18)">
+    <rect width="268" height="30" rx="15" fill="#0A1D30" fill-opacity="0.92" stroke="url(#goldBrand)" stroke-width="1.3"/>
+    <text x="134" y="19.5" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="800" letter-spacing="1" fill="#F5DA8D">FREE WELCOME KIT · WORTH INR 2,000</text>
+  </g>
 </svg>

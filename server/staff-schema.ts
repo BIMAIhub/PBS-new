@@ -118,6 +118,7 @@ CREATE TABLE IF NOT EXISTS past_student_feedback (
   rating INTEGER NOT NULL DEFAULT 5 CHECK(rating BETWEEN 1 AND 5),
   text_feedback TEXT NOT NULL DEFAULT '',
   video_url TEXT NOT NULL DEFAULT '',
+  hosted_video_url TEXT NOT NULL DEFAULT '',
   photo TEXT NOT NULL DEFAULT '',
   consent INTEGER NOT NULL DEFAULT 1,
   status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
