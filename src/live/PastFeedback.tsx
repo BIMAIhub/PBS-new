@@ -1,10 +1,13 @@
-import { useState, type ChangeEvent } from 'react';
+import { useEffect, useState, type ChangeEvent } from 'react';
 import {
-  Award, BookOpen, Briefcase, Check, CheckCircle2, Copy, ExternalLink as ExtIcon, Gift, Mail, Pencil, Play, Plus, RefreshCw, Send, Star, Trash2, Video
+  Award, BookOpen, Briefcase, Check, CheckCircle2, Cloud, Copy, Download, ExternalLink as ExtIcon,
+  Gift, Image as ImageIcon, Mail, Pause, Pencil, Play, Plus, RefreshCw, Send, Star, Trash2, Upload, Video
 } from 'lucide-react';
 import { PortalBrand, PortalDialog } from '../components/student-dashboard/PortalUI';
 import { messageFrom, send } from './api';
+import { useBranding } from './Branding';
 import type { CourseLead } from './education-types';
+import { renderOfficialSampleCertificatePng } from './sample-certificate-render';
 import { Button, dateLabel, DialogForm, Empty, Field, FormError, Input, Panel, Status, useApiResource, value } from './ui';
 import './past-feedback.css';
 
@@ -24,6 +27,8 @@ export interface ShowcaseFeedbackItem {
   rating: number;
   textFeedback: string;
   videoUrl: string;
+  hostedVideoUrl: string;
+  playbackUrl: string;
   photo: string;
   status: 'pending' | 'approved' | 'rejected';
   showOnExplore: boolean;
@@ -39,6 +44,27 @@ export interface PublicShowcaseResponse {
   exploreReviews: ShowcaseFeedbackItem[];
   brochureReviews: ShowcaseFeedbackItem[];
   courses: { id: string; title: string }[];
+  hasCustomWelcomeKit?: boolean;
+  welcomeKitImageUrl?: string;
+}
+
+export function directDownloadUrl(url: string): string {
+  const trimmed = url.trim();
+  if (!trimmed) return '';
+  try {
+    const u = new URL(trimmed);
+    const host = u.hostname.toLowerCase().replace(/^www\./, '');
+    if (host === 'drive.google.com') {
+      const match = u.pathname.match(/\/file\/d\/([^/]+)/);
+      const id = match?.[1] || u.searchParams.get('id') || '';
+      if (id) return `https://drive.google.com/uc?export=download&id=${encodeURIComponent(id)}`;
+    }
+    if (host.endsWith('sharepoint.com') || host === '1drv.ms' || host === 'onedrive.live.com') {
+      u.searchParams.set('download', '1');
+      return u.toString();
+    }
+  } catch { /* fallback */ }
+  return trimmed;
 }
 
 export function resolveVideoEmbed(url: string): { kind: 'iframe' | 'video' | 'link'; src: string } {
@@ -53,38 +79,40 @@ export function resolveVideoEmbed(url: string): { kind: 'iframe' | 'video' | 'li
       else if (u.pathname.startsWith('/shorts/')) id = u.pathname.split('/')[2] || '';
       else if (u.pathname.startsWith('/embed/')) id = u.pathname.split('/')[2] || '';
       else id = u.searchParams.get('v') || '';
-      if (/^[\w-]{6,20}$/.test(id)) return { kind: 'iframe', src: `https://www.youtube-nocookie.com/embed/${id}` };
+      if (/^[\w-]{6,20}$/.test(id)) return { kind: 'iframe', src: `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0` };
     }
     if (host === 'vimeo.com') {
       const id = u.pathname.split('/').filter(Boolean)[0] || '';
-      if (/^\d+$/.test(id)) return { kind: 'iframe', src: `https://player.vimeo.com/video/${id}` };
+      if (/^\d+$/.test(id)) return { kind: 'iframe', src: `https://player.vimeo.com/video/${id}?autoplay=1` };
     }
     if (host === 'drive.google.com') {
       const match = u.pathname.match(/\/file\/d\/([^/]+)/);
       const id = match?.[1] || u.searchParams.get('id') || '';
       if (id) return { kind: 'iframe', src: `https://drive.google.com/file/d/${encodeURIComponent(id)}/preview` };
     }
+    if (host === 'onedrive.live.com' && u.pathname.includes('embed')) {
+      return { kind: 'iframe', src: trimmed };
+    }
     if (host === 'loom.com' && u.pathname.startsWith('/share/')) {
       const id = u.pathname.split('/')[2] || '';
-      if (id) return { kind: 'iframe', src: `https://www.loom.com/embed/${encodeURIComponent(id)}` };
+      if (id) return { kind: 'iframe', src: `https://www.loom.com/embed/${encodeURIComponent(id)}?autoplay=1` };
     }
-    if (/\.(?:mp4|webm|ogg)(?:\?|$)/i.test(u.pathname + u.search)) {
+    if (/\.(?:mp4|webm|ogg|mov)(?:\?|$)/i.test(u.pathname + u.search)) {
       return { kind: 'video', src: trimmed };
     }
   } catch { /* fallback to link */ }
   return { kind: 'link', src: trimmed };
 }
 
-async function compressPhoto(file: File): Promise<string> {
+async function compressImage(file: File, maxDim: number, quality = 0.85): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read the selected photo.'));
+    reader.onerror = () => reject(new Error('Could not read the selected image.'));
     reader.onload = () => {
       const img = new Image();
       img.onerror = () => reject(new Error('Unsupported image format. Choose JPG, PNG, or WebP.'));
       img.onload = () => {
-        const max = 260;
-        const scale = Math.min(max / img.width, max / img.height, 1);
+        const scale = Math.min(maxDim / img.width, maxDim / img.height, 1);
         const w = Math.max(40, Math.round(img.width * scale));
         const h = Math.max(40, Math.round(img.height * scale));
         const canvas = document.createElement('canvas');
@@ -93,7 +121,7 @@ async function compressPhoto(file: File): Promise<string> {
         const ctx = canvas.getContext('2d');
         if (!ctx) return reject(new Error('Canvas unavailable.'));
         ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', 0.82));
+        resolve(canvas.toDataURL('image/jpeg', quality));
       };
       img.src = String(reader.result || '');
     };
@@ -105,7 +133,7 @@ function StarRow({ rating }: { rating: number }) {
   return (
     <span className="pbs-stars-inline" aria-label={`${rating} out of 5 stars`}>
       {[1, 2, 3, 4, 5].map((n) => (
-        <Star key={n} size={14} fill={n <= rating ? 'currentColor' : 'none'} />
+        <Star key={n} size={13} fill={n <= rating ? 'currentColor' : 'none'} />
       ))}
     </span>
   );
@@ -115,17 +143,93 @@ function initialsOf(name: string): string {
   return name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || 'ST';
 }
 
+function PortraitVideoCard({ item, onPlay }: { item: ShowcaseFeedbackItem; onPlay: (item: ShowcaseFeedbackItem) => void }) {
+  return (
+    <article className="pbs-portrait-card">
+      <div className="pbs-portrait-frame">
+        <button
+          type="button"
+          className="pbs-portrait-poster"
+          aria-label={`Play portrait video feedback from ${item.studentName}`}
+          onClick={() => onPlay(item)}
+        >
+          {item.photo && <img className="pbs-portrait-poster-bg" src={item.photo} alt="" loading="lazy" />}
+          <span className="pbs-portrait-poster-scrim" aria-hidden="true" />
+          <div className="pbs-portrait-badge-top">
+            <span className="pbs-portrait-pill"><Video size={10} /> 9:16 Video</span>
+            <StarRow rating={item.rating} />
+          </div>
+          <div className="pbs-portrait-play-wrap">
+            <span className="pbs-video-play-circle"><Play size={24} fill="currentColor" style={{ marginLeft: 3 }} /></span>
+            <span className="pbs-portrait-play-label">Play Student Story</span>
+          </div>
+        </button>
+      </div>
+      {/* Student feedback & details directly below the portrait video box */}
+      <div className="pbs-portrait-body">
+        <div className="pbs-video-meta-top">
+          <strong style={{ fontSize: 14, color: '#0A1D30' }}>{item.studentName}</strong>
+        </div>
+        <p style={{ margin: 0, fontSize: 11.5, color: '#476177', lineHeight: 1.35 }}>
+          {item.qualification ? `${item.qualification} · ` : ''}{item.courseTitle}
+          {item.completedAt ? ` · ${item.completedAt}` : ''}
+        </p>
+        {item.placed && (item.company || item.roleTitle) && (
+          <span className="pbs-placement-tag">
+            <Briefcase size={11} />
+            {item.company ? `Placed at ${item.company}` : 'Placed'}
+            {item.roleTitle ? ` (${item.roleTitle})` : ''}
+            {item.placedAt ? ` · ${item.placedAt}` : ''}
+          </span>
+        )}
+        {item.textFeedback && (
+          <p className="pbs-review-quote" style={{ fontSize: 12.2 }}>
+            “{item.textFeedback.length > 155 ? `${item.textFeedback.slice(0, 155)}…` : item.textFeedback}”
+          </p>
+        )}
+      </div>
+    </article>
+  );
+}
+
 /* ============================================================================
-   1. EXPLORE COURSES SHOWCASE: WELCOME KIT, SAMPLE CERTIFICATE, TOP 5 VIDEOS & REVIEWS
+   1. EXPLORE COURSES SHOWCASE:
+      - STUDIO WELCOME KIT (real photo / upgraded studio default)
+      - REAL OFFICIAL PBS CERTIFICATE (rendered from actual certificate-pdf.ts!)
+      - TOP 5 PORTRAIT (9:16) VIDEO FEEDBACK (5-grid + continuous scroll + play)
+      - DEDUPLICATED TEXT REVIEWS (never repeats anyone shown in videos)
    ============================================================================ */
 export function ExploreFeedbackAndCertificate() {
+  const { brand } = useBranding();
   const { data } = useApiResource<PublicShowcaseResponse>('/public/showcase-feedback');
+  const [certPng, setCertPng] = useState('');
+  const [viewMode, setViewMode] = useState<'scroll' | 'grid'>('scroll');
+  const [scrollPaused, setScrollPaused] = useState(false);
+  const [activeVideo, setActiveVideo] = useState<ShowcaseFeedbackItem | null>(null);
+
   const videos = data?.videos || [];
-  const reviews = data?.exploreReviews || [];
+  // Double-layer client deduplication so a video-featured student NEVER repeats in text reviews
+  const videoIdSet = new Set(videos.map((v) => v.id));
+  const videoPersonSet = new Set(videos.map((v) => `${v.studentName.trim().toLowerCase()}|${v.courseTitle.trim().toLowerCase()}`));
+  const reviews = (data?.exploreReviews || []).filter(
+    (r) => !videoIdSet.has(r.id) && !videoPersonSet.has(`${r.studentName.trim().toLowerCase()}|${r.courseTitle.trim().toLowerCase()}`)
+  );
+
+  const welcomeKitSrc = data?.welcomeKitImageUrl || '/brochure-assets/welcome-kit.svg';
+
+  useEffect(() => {
+    let mounted = true;
+    void renderOfficialSampleCertificatePng(brand).then((url) => {
+      if (mounted && url) setCertPng(url);
+    });
+    return () => { mounted = false; };
+  }, [brand]);
+
+  const activeEmbed = activeVideo ? resolveVideoEmbed(activeVideo.playbackUrl || activeVideo.videoUrl) : null;
 
   return (
     <div className="pbs-showcase-extras">
-      {/* Branded ₹2,000 Welcome Kit + Sample Verified Certification */}
+      {/* Studio Branded ₹2,000 Welcome Kit + Official PBS Certificate (exact PBS-CERT design) */}
       <div className="pbs-showcase-split">
         <article className="pbs-showcase-feature-panel pbs-showcase-feature-panel--navy">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -134,18 +238,22 @@ export function ExploreFeedbackAndCertificate() {
               Free Welcome Kit · Worth ₹2,000
             </span>
           </div>
-          <h3>Official PBS Branded Welcome Kit Box Included</h3>
+          <h3>Official PBS Branded Executive Welcome Kit</h3>
           <p>
-            Every enrolled learner receives our complete branded gift box set — designed for your daily BIM studio and site practice.
+            Every enrolled student receives our complete matte-black Pragmatic BIM Solution corporate kit — crafted for your daily BIM studio, office, and project sessions.
           </p>
-          <div className="pbs-showcase-visual">
-            <img src="/brochure-assets/welcome-kit.svg" alt="PBS Branded Welcome Kit with Box, Insulated Bottle, Laptop Bag and USB Pen Drive" loading="lazy" />
+          <div className="pbs-showcase-visual pbs-showcase-visual--kit">
+            <img
+              src={welcomeKitSrc}
+              alt="Pragmatic BIM Solution Official Branded Welcome Kit with Backpack, Insulated Bottle, Diary, Tumbler, Pen, Keychain and Desk Stand"
+              loading="lazy"
+            />
           </div>
           <ul className="pbs-showcase-bullets">
-            <li>Branded Gift Box</li>
-            <li>PBS Insulated Steel Bottle</li>
-            <li>PBS Laptop Backpack / Bag</li>
-            <li>Branded USB Pen Drive + BIM Templates</li>
+            <li>PBS Branded Laptop Backpack</li>
+            <li>Insulated Steel Bottle &amp; Tumbler</li>
+            <li>Executive Diary &amp; Metal Pen</li>
+            <li>Branded USB Pen Drive &amp; Gift Box</li>
           </ul>
         </article>
 
@@ -153,92 +261,84 @@ export function ExploreFeedbackAndCertificate() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Award size={18} color="#176BB7" />
             <span style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: '0.1em', color: '#176BB7', textTransform: 'uppercase' }}>
-              Sample PBS Verified Certification
+              Official PBS Verified Certificate
             </span>
           </div>
-          <h3>Online Verified Certificate with QR &amp; LinkedIn Ready</h3>
+          <h3>Certificate of Completion (Verified Online &amp; LinkedIn Ready)</h3>
           <p>
-            Earn a tamper-proof Pragmatic BIM Solution certificate upon completing lessons &amp; assessment — verifiable online by recruiters at global AEC firms.
+            This is our exact official Pragmatic BIM Solution certificate awarded on completion — carrying a unique credential reference, official PBS Authorized Record seal, and instant online verification.
           </p>
-          <div className="pbs-showcase-visual">
-            <img src="/brochure-assets/sample-certificate.svg" alt="Sample Pragmatic BIM Solution Certificate of Completion" loading="lazy" />
+          <div className="pbs-showcase-visual pbs-showcase-visual--cert">
+            <img
+              src={certPng || '/brochure-assets/sample-certificate.svg'}
+              alt="Official Pragmatic BIM Solution Certificate of Completion Sample"
+              loading="lazy"
+            />
           </div>
           <ul className="pbs-showcase-bullets">
-            <li>Unique Credential ID &amp; QR Scan</li>
+            <li>Unique PBS-CERT Credential ID</li>
+            <li>Official PBS Authorized Seal</li>
             <li>One-Click LinkedIn Verification</li>
-            <li>ISO 19650 &amp; LOD 350–400 Standards</li>
           </ul>
         </article>
       </div>
 
-      {/* Top 5 Student Video Testimonials */}
+      {/* Top 5 Portrait (9:16) Student Video Testimonials — 5-Grid + Continuous Scroll + Play */}
       {videos.length > 0 && (
-        <section className="pbs-video-section" aria-label="Our student video feedback">
+        <section className="pbs-video-section" aria-label="Our student portrait video feedback">
           <div className="pbs-video-head">
             <div>
-              <p className="pbs-editorial-kicker">Our Student Video Feedback</p>
+              <p className="pbs-editorial-kicker">Our Student Video Feedback (Portrait Stories)</p>
               <h3>Hear Directly From Placed PBS Learners</h3>
-              <p>Real experiences, course journeys, and placement stories shared by our students.</p>
+              <p>Click Play on any student video to watch their training &amp; placement journey.</p>
             </div>
-            <a className="pbs-text-button" href="/feedback">Share your PBS feedback →</a>
+            <div className="pbs-video-controls">
+              <Button
+                quiet
+                onClick={() => setViewMode((m) => (m === 'scroll' ? 'grid' : 'scroll'))}
+              >
+                {viewMode === 'scroll' ? 'Show 5-column grid' : 'Continuous scroll'}
+              </Button>
+              {viewMode === 'scroll' && videos.length > 1 && (
+                <Button quiet onClick={() => setScrollPaused((p) => !p)}>
+                  {scrollPaused ? <Play size={14} /> : <Pause size={14} />}
+                  {scrollPaused ? 'Resume scroll' : 'Pause scroll'}
+                </Button>
+              )}
+              <a className="pbs-text-button" href="/feedback">Share your feedback →</a>
+            </div>
           </div>
 
-          <div className="pbs-video-grid">
-            {videos.map((item) => {
-              const embed = resolveVideoEmbed(item.videoUrl);
-              return (
-                <article className="pbs-video-card" key={item.id}>
-                  <div className="pbs-video-frame">
-                    {embed.kind === 'iframe' ? (
-                      <iframe
-                        src={embed.src}
-                        title={`${item.studentName} video feedback`}
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                        allowFullScreen
-                        loading="lazy"
-                      />
-                    ) : embed.kind === 'video' ? (
-                      <video controls preload="metadata" src={embed.src} />
-                    ) : (
-                      <a className="pbs-video-external-cover" href={embed.src} target="_blank" rel="noopener noreferrer">
-                        <span className="pbs-video-play-circle"><Play size={22} fill="currentColor" /></span>
-                        <strong>Watch {item.studentName}’s Video</strong>
-                        <span style={{ fontSize: 12, color: '#cfe0f0' }}>Opens video testimonial ↗</span>
-                      </a>
-                    )}
-                  </div>
-                  <div className="pbs-video-body">
-                    <div className="pbs-video-meta-top">
-                      <strong style={{ fontSize: 15, color: '#0A1D30' }}>{item.studentName}</strong>
-                      <StarRow rating={item.rating} />
-                    </div>
-                    <p style={{ margin: 0, fontSize: 12.5, color: '#476177' }}>
-                      {item.courseTitle}{item.completedAt ? ` · Completed ${item.completedAt}` : ''}
-                    </p>
-                    {item.placed && (item.company || item.roleTitle) && (
-                      <span className="pbs-placement-tag">
-                        <Briefcase size={12} />
-                        Placed{item.company ? ` at ${item.company}` : ''}{item.roleTitle ? ` (${item.roleTitle})` : ''}{item.placedAt ? ` · ${item.placedAt}` : ''}
-                      </span>
-                    )}
-                    {item.textFeedback && (
-                      <p className="pbs-review-quote" style={{ fontSize: 13 }}>“{item.textFeedback.slice(0, 180)}{item.textFeedback.length > 180 ? '…' : ''}”</p>
-                    )}
-                  </div>
-                </article>
-              );
-            })}
-          </div>
+          {viewMode === 'scroll' && videos.length >= 2 ? (
+            <div className="pbs-portrait-stage">
+              <div className={`pbs-portrait-track ${scrollPaused || activeVideo ? 'is-paused' : ''}`}>
+                {videos.map((item) => (
+                  <PortraitVideoCard key={`a:${item.id}`} item={item} onPlay={setActiveVideo} />
+                ))}
+                {videos.map((item) => (
+                  <PortraitVideoCard key={`b:${item.id}`} item={item} onPlay={setActiveVideo} />
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="pbs-portrait-stage pbs-portrait-stage--grid">
+              <div className="pbs-portrait-grid-5">
+                {videos.map((item) => (
+                  <PortraitVideoCard key={item.id} item={item} onPlay={setActiveVideo} />
+                ))}
+              </div>
+            </div>
+          )}
         </section>
       )}
 
-      {/* Approved Text Reviews & Placement Journeys */}
+      {/* Text-only Student Reviews (Strictly excludes anyone already in the Portrait Video section) */}
       {reviews.length > 0 && (
         <section className="pbs-video-section" aria-label="Verified past student reviews">
           <div className="pbs-video-head">
             <div>
-              <p className="pbs-editorial-kicker">Verified Alumni &amp; Placement Stories</p>
-              <h3>Student Reviews &amp; Career Transitions</h3>
+              <p className="pbs-editorial-kicker">More Alumni Reviews &amp; Placement Stories</p>
+              <h3>Verified Written Feedback</h3>
             </div>
             <a className="pbs-text-button" href="/feedback">Past PBS student? Submit your review →</a>
           </div>
@@ -274,6 +374,66 @@ export function ExploreFeedbackAndCertificate() {
           </div>
         </section>
       )}
+
+      {/* Focused 9:16 Portrait Video Player Dialog */}
+      {activeVideo && activeEmbed && (
+        <PortalDialog
+          title={`${activeVideo.studentName} — Student Video Feedback`}
+          className="pbs-dialog-wide"
+          onClose={() => setActiveVideo(null)}
+        >
+          <div className="pbs-portrait-modal-layout">
+            <div className="pbs-portrait-modal-player">
+              {activeEmbed.kind === 'iframe' ? (
+                <iframe
+                  src={activeEmbed.src}
+                  title={`${activeVideo.studentName} portrait video`}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                />
+              ) : activeEmbed.kind === 'video' ? (
+                <video controls autoPlay playsInline src={activeEmbed.src} />
+              ) : (
+                <a className="pbs-portrait-poster" href={activeEmbed.src} target="_blank" rel="noopener noreferrer">
+                  <div className="pbs-portrait-play-wrap">
+                    <span className="pbs-video-play-circle"><Play size={26} fill="currentColor" /></span>
+                    <span className="pbs-portrait-play-label">Open Hosted Video ↗</span>
+                  </div>
+                </a>
+              )}
+            </div>
+            <div className="pbs-live-stack">
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <h3 style={{ margin: 0, fontSize: 21, color: '#0A1D30' }}>{activeVideo.studentName}</h3>
+                  <StarRow rating={activeVideo.rating} />
+                </div>
+                <p className="pbs-muted" style={{ margin: '4px 0 0' }}>
+                  {activeVideo.qualification ? `${activeVideo.qualification} · ` : ''}{activeVideo.courseTitle}
+                  {activeVideo.completedAt ? ` · Completed ${activeVideo.completedAt}` : ''}
+                </p>
+              </div>
+              {activeVideo.placed && (activeVideo.company || activeVideo.roleTitle) && (
+                <span className="pbs-placement-tag">
+                  <Briefcase size={13} />
+                  Placed{activeVideo.company ? ` at ${activeVideo.company}` : ''}{activeVideo.roleTitle ? ` (${activeVideo.roleTitle})` : ''}{activeVideo.placedAt ? ` · ${activeVideo.placedAt}` : ''}
+                </span>
+              )}
+              {activeVideo.textFeedback && (
+                <div className="pbs-inset">
+                  <p className="pbs-review-quote" style={{ fontSize: 14 }}>“{activeVideo.textFeedback}”</p>
+                </div>
+              )}
+              <div className="pbs-actions">
+                <a className="pbs-text-button" href={activeVideo.playbackUrl || activeVideo.videoUrl} target="_blank" rel="noopener noreferrer">
+                  Open in new tab <ExtIcon size={13} />
+                </a>
+                <Button quiet onClick={() => setActiveVideo(null)}>Close</Button>
+              </div>
+            </div>
+          </div>
+        </PortalDialog>
+      )}
     </div>
   );
 }
@@ -297,7 +457,7 @@ export function PublicStudentFeedbackPage() {
     if (!file) { setPhoto(''); return; }
     try {
       setError('');
-      setPhoto(await compressPhoto(file));
+      setPhoto(await compressImage(file, 320, 0.84));
     } catch (err) {
       setError(messageFrom(err));
     }
@@ -315,7 +475,7 @@ export function PublicStudentFeedbackPage() {
           <p className="pbs-editorial-kicker">PBS Alumni &amp; Past Student Feedback</p>
           <h1 style={{ margin: '4px 0 8px', fontSize: 26, color: '#0A1D30' }}>Share Your Learning &amp; Placement Story</h1>
           <p className="pbs-muted" style={{ margin: 0 }}>
-            Share your text review and optional video testimonial along with your course completion and placement journey. Once reviewed by the PBS Admin team, approved stories appear on our Explore Courses page and official Course Brochure.
+            Share your written review and optional <strong>Portrait (vertical 9:16 phone)</strong> video feedback along with your course completion and placement details. Our Admin team reviews and archives your video to PBS Drive before publishing it on Explore Courses and our Course Brochure.
           </p>
         </div>
 
@@ -410,30 +570,30 @@ export function PublicStudentFeedbackPage() {
             </div>
 
             <Field
-              label="Your Text Feedback (shown on Explore Courses & Top 5 Course Brochure)"
+              label="Your Text Feedback (shown below your video card or in Brochure Top 5)"
               note="Share how PBS mentors, live projects, and practical training helped your BIM skills and career."
             >
               <textarea name="textFeedback" rows={4} maxLength={2000} placeholder="Write your honest experience with Pragmatic BIM Solution…" />
             </Field>
 
             <Input
-              label="Video Feedback Link (Optional — YouTube, Shorts, Google Drive, Vimeo, Loom, or MP4)"
+              label="Portrait Video Feedback Link (Vertical 9:16 Only — Google Drive, YouTube Shorts, OneDrive, or MP4)"
               type="url"
               value={videoUrl}
               maxLength={500}
-              placeholder="https://youtu.be/... or https://drive.google.com/file/d/.../view"
-              note="Upload your 30–90 sec video on YouTube (Unlisted/Public) or Google Drive (Anyone with link) and paste the link here."
+              placeholder="https://drive.google.com/file/d/.../view or https://youtube.com/shorts/..."
+              note="Record vertically (portrait mode 9:16) for 30–90 seconds, upload to Google Drive (Anyone with link) or YouTube Shorts, and paste the link here."
               onChange={(e) => setVideoUrl(e.target.value)}
             />
 
-            <Field label="Your photo (optional, JPG/PNG/WebP)">
+            <Field label="Your portrait photo / thumbnail (optional, JPG/PNG/WebP)">
               <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => void onPhotoChange(e)} />
             </Field>
             {photo && <img className="pbs-review-avatar" src={photo} alt="Uploaded preview" style={{ width: 64, height: 64 }} />}
 
             <label className="pbs-check">
               <input type="checkbox" name="consent" required />
-              I permit Pragmatic BIM Solution to publish my name, placement details, text review, and video feedback on the PBS website and course brochures after Admin approval.
+              I permit Pragmatic BIM Solution to archive my video on PBS Drive and publish my name, placement details, text review, and video feedback on the PBS website and course brochures after Admin approval.
             </label>
 
             <div className="pbs-actions">
@@ -449,13 +609,15 @@ export function PublicStudentFeedbackPage() {
 }
 
 /* ============================================================================
-   3. ADMIN PAST STUDENT FEEDBACK MANAGER (APPROVE, TOP 5 VIDEO, TOP 5 BROCHURE)
+   3. ADMIN PAST STUDENT FEEDBACK + DRIVE HOSTING + WELCOME KIT PHOTO MANAGER
    ============================================================================ */
 interface AdminPastFeedbackResponse {
   items: ShowcaseFeedbackItem[];
   courses: { id: string; title: string }[];
   counts: { pending: number; approved: number; featuredVideos: number; featuredBrochure: number };
   shareUrl: string;
+  hasCustomWelcomeKit?: boolean;
+  welcomeKitImageUrl?: string;
 }
 
 export function PastFeedbackAdmin() {
@@ -463,7 +625,9 @@ export function PastFeedbackAdmin() {
   const [editing, setEditing] = useState<ShowcaseFeedbackItem | 'new'>();
   const [inviteOpen, setInviteOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [hostedDrafts, setHostedDrafts] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState('');
+  const [kitBusy, setKitBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [opError, setOpError] = useState('');
 
@@ -476,6 +640,36 @@ export function PastFeedbackAdmin() {
       setTimeout(() => setCopied(false), 2500);
     } catch {
       setNotice(`Copy this link: ${shareUrl}`);
+    }
+  }
+
+  async function uploadWelcomeKitPhoto(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setKitBusy(true); setOpError(''); setNotice('');
+    try {
+      const dataUrl = await compressImage(file, 1280, 0.86);
+      await send('/admin/showcase-assets/welcome-kit', { image: dataUrl }, 'PUT');
+      setNotice('Welcome Kit photo updated — now live on both Explore Courses and Course Brochure PDFs!');
+      await refresh();
+    } catch (err) {
+      setOpError(messageFrom(err));
+    } finally {
+      setKitBusy(false);
+      e.target.value = '';
+    }
+  }
+
+  async function resetWelcomeKitPhoto() {
+    setKitBusy(true); setOpError(''); setNotice('');
+    try {
+      await send('/admin/showcase-assets/welcome-kit', undefined, 'DELETE');
+      setNotice('Reverted Welcome Kit image to default studio artwork.');
+      await refresh();
+    } catch (err) {
+      setOpError(messageFrom(err));
+    } finally {
+      setKitBusy(false);
     }
   }
 
@@ -511,12 +705,44 @@ export function PastFeedbackAdmin() {
       <div className="pbs-kpi-strip">
         <div className="pbs-kpi-tile"><strong>{data?.counts.pending ?? 0}</strong><span>Pending Approval</span></div>
         <div className="pbs-kpi-tile"><strong>{data?.counts.approved ?? 0}</strong><span>Approved Reviews</span></div>
-        <div className="pbs-kpi-tile"><strong>{data?.counts.featuredVideos ?? 0} / 5</strong><span>Top 5 Video Feedback (Explore)</span></div>
+        <div className="pbs-kpi-tile"><strong>{data?.counts.featuredVideos ?? 0} / 5</strong><span>Top 5 Portrait Videos (Explore)</span></div>
         <div className="pbs-kpi-tile"><strong>{data?.counts.featuredBrochure ?? 0} / 5</strong><span>Top 5 Text Feedback (Brochure)</span></div>
       </div>
 
+      {/* Real Branded Welcome Kit Photo Manager (Explore Courses & Brochure PDF) */}
+      <Panel title="Official PBS Welcome Kit Image (Explore Courses & Brochure PDF)">
+        <div className="pbs-kit-admin-preview">
+          <img
+            src={data?.welcomeKitImageUrl || '/brochure-assets/welcome-kit.svg'}
+            alt="Current Welcome Kit showcase image"
+          />
+          <div className="pbs-live-stack">
+            <p className="pbs-muted" style={{ margin: 0 }}>
+              Upload your real studio photograph of the branded PBS Welcome Kit (Backpack, Bottle, Diary, Tumbler, Pen, USB Pen Drive &amp; Stand). Once uploaded, it updates automatically on <strong>Explore Courses</strong> and inside every downloaded <strong>Course Brochure PDF</strong>.
+            </p>
+            <div className="pbs-actions">
+              <label className="pbs-button pbs-button-primary" style={{ cursor: 'pointer' }}>
+                <Upload size={15} /> {kitBusy ? 'Uploading…' : 'Upload Welcome Kit Photo'}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  hidden
+                  disabled={kitBusy}
+                  onChange={(e) => void uploadWelcomeKitPhoto(e)}
+                />
+              </label>
+              {data?.hasCustomWelcomeKit && (
+                <Button quiet disabled={kitBusy} onClick={() => void resetWelcomeKitPhoto()}>
+                  <ImageIcon size={15} /> Use default artwork
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
+      </Panel>
+
       <Panel
-        title="Past Student Feedback (Video & Text · Explore & Brochure Top 5)"
+        title="Past Student Feedback (Portrait Videos Managed via PBS Drive + Brochure Top 5)"
         action={
           <div className="pbs-actions">
             <Button quiet onClick={() => setInviteOpen(true)}><Mail size={15} /> Mail link to past students</Button>
@@ -540,97 +766,139 @@ export function PastFeedbackAdmin() {
 
         {data && !data.items.length && (
           <Empty title="No past student feedback yet">
-            Copy or email the public link above to past students, or click <strong>Add past student feedback</strong> to publish your top 5 video and brochure reviews immediately.
+            Circulate the public link above or click <strong>Add past student feedback</strong>. For student videos, download the student's clip, upload it to your PBS Drive, and paste your PBS Drive link so it plays reliably forever.
           </Empty>
         )}
 
         <div className="pbs-live-stack">
-          {data?.items.map((item) => (
-            <article className="pbs-admin-fb-card" key={item.id}>
-              <div className="pbs-section-top">
-                <div className="pbs-review-author">
-                  {item.photo ? (
-                    <img className="pbs-review-avatar" src={item.photo} alt={item.studentName} />
-                  ) : (
-                    <span className="pbs-review-avatar">{initialsOf(item.studentName)}</span>
-                  )}
-                  <div>
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                      <strong style={{ fontSize: 15 }}>{item.studentName}</strong>
-                      <Status value={item.status} />
-                      <StarRow rating={item.rating} />
-                      {item.videoUrl && <span className="pbs-assignment-chip"><Video size={12} /> Has Video</span>}
-                    </div>
-                    <p className="pbs-muted pbs-small" style={{ margin: '3px 0 0' }}>
-                      {item.courseTitle}{item.completedAt ? ` · Completed ${item.completedAt}` : ''}
-                      {item.qualification ? ` · ${item.qualification}` : ''}
-                      {item.email ? ` · ${item.email}` : ''}
-                    </p>
-                    {item.placed && (item.company || item.roleTitle) && (
-                      <p style={{ margin: '4px 0 0' }}>
-                        <span className="pbs-placement-tag">
-                          <Briefcase size={12} />
-                          Placed{item.company ? ` at ${item.company}` : ''}{item.roleTitle ? ` (${item.roleTitle})` : ''}{item.placedAt ? ` · ${item.placedAt}` : ''}
-                        </span>
-                      </p>
+          {data?.items.map((item) => {
+            const draftHosted = hostedDrafts[item.id] ?? item.hostedVideoUrl;
+            const hasVideo = Boolean(item.hostedVideoUrl || item.videoUrl);
+            return (
+              <article className="pbs-admin-fb-card" key={item.id}>
+                <div className="pbs-section-top">
+                  <div className="pbs-review-author">
+                    {item.photo ? (
+                      <img className="pbs-review-avatar" src={item.photo} alt={item.studentName} />
+                    ) : (
+                      <span className="pbs-review-avatar">{initialsOf(item.studentName)}</span>
                     )}
+                    <div>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: 15 }}>{item.studentName}</strong>
+                        <Status value={item.status} />
+                        <StarRow rating={item.rating} />
+                        {item.hostedVideoUrl ? (
+                          <span className="pbs-assignment-chip"><Cloud size={12} /> Hosted on PBS Drive</span>
+                        ) : item.videoUrl ? (
+                          <span className="pbs-category-pill"><Video size={11} /> Student video (download &amp; re-host)</span>
+                        ) : null}
+                      </div>
+                      <p className="pbs-muted pbs-small" style={{ margin: '3px 0 0' }}>
+                        {item.courseTitle}{item.completedAt ? ` · Completed ${item.completedAt}` : ''}
+                        {item.qualification ? ` · ${item.qualification}` : ''}
+                        {item.email ? ` · ${item.email}` : ''}
+                      </p>
+                      {item.placed && (item.company || item.roleTitle) && (
+                        <p style={{ margin: '4px 0 0' }}>
+                          <span className="pbs-placement-tag">
+                            <Briefcase size={12} />
+                            Placed{item.company ? ` at ${item.company}` : ''}{item.roleTitle ? ` (${item.roleTitle})` : ''}{item.placedAt ? ` · ${item.placedAt}` : ''}
+                          </span>
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="pbs-actions">
+                    {item.status !== 'approved' && (
+                      <Button
+                        disabled={busyId === item.id}
+                        onClick={() => void quickPatch(item, { status: 'approved', showOnExplore: true }, `Approved ${item.studentName}'s feedback.`)}
+                      >
+                        <CheckCircle2 size={14} /> Approve
+                      </Button>
+                    )}
+                    <Button quiet disabled={busyId === item.id} onClick={() => setEditing(item)}><Pencil size={14} /> Edit</Button>
+                    <Button quiet disabled={busyId === item.id} onClick={() => void removeItem(item)}><Trash2 size={14} /> Delete</Button>
                   </div>
                 </div>
-                <div className="pbs-actions">
-                  {item.status !== 'approved' && (
+
+                {item.textFeedback && <p className="pbs-review-quote">“{item.textFeedback}”</p>}
+
+                {/* Admin Drive Video Management Box */}
+                <div className="pbs-admin-drive-box">
+                  <div className="pbs-section-top">
+                    <strong style={{ fontSize: 12.5, color: '#0A1D30' }}>
+                      Portrait Video Drive Management (Download student clip → Upload to PBS Drive → Save PBS Drive link)
+                    </strong>
+                    {item.videoUrl && (
+                      <a
+                        className="pbs-button pbs-button-outline"
+                        style={{ padding: '5px 10px', fontSize: 12 }}
+                        href={directDownloadUrl(item.videoUrl)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <Download size={13} /> Download student video
+                      </a>
+                    )}
+                  </div>
+                  {item.videoUrl && (
+                    <p className="pbs-muted pbs-small" style={{ margin: 0, wordBreak: 'break-all' }}>
+                      Student submitted link: <a href={item.videoUrl} target="_blank" rel="noopener noreferrer">{item.videoUrl}</a>
+                    </p>
+                  )}
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <input
+                      type="url"
+                      style={{ flex: '1 1 280px', padding: '8px 10px', borderRadius: 8, border: '1px solid #b9cfe3', fontSize: 13 }}
+                      placeholder="Paste PBS Google Drive / OneDrive / YouTube Shorts / MP4 portrait link…"
+                      value={draftHosted}
+                      onChange={(e) => setHostedDrafts((prev) => ({ ...prev, [item.id]: e.target.value }))}
+                    />
                     <Button
                       disabled={busyId === item.id}
-                      onClick={() => void quickPatch(item, { status: 'approved', showOnExplore: true }, `Approved ${item.studentName}'s feedback for Explore Courses.`)}
+                      onClick={() => void quickPatch(item, { hostedVideoUrl: draftHosted.trim() }, `Saved PBS Drive video link for ${item.studentName}.`)}
                     >
-                      <CheckCircle2 size={14} /> Approve &amp; Publish
+                      <Cloud size={14} /> Save PBS Drive Link
                     </Button>
-                  )}
-                  <Button quiet disabled={busyId === item.id} onClick={() => setEditing(item)}><Pencil size={14} /> Edit</Button>
-                  <Button quiet disabled={busyId === item.id} onClick={() => void removeItem(item)}><Trash2 size={14} /> Delete</Button>
+                  </div>
                 </div>
-              </div>
 
-              {item.textFeedback && <p className="pbs-review-quote">“{item.textFeedback}”</p>}
-              {item.videoUrl && (
-                <p className="pbs-small" style={{ margin: 0 }}>
-                  <strong>Video link:</strong>{' '}
-                  <a href={item.videoUrl} target="_blank" rel="noopener noreferrer">{item.videoUrl}</a>
-                </p>
-              )}
-
-              {item.status === 'approved' && (
-                <div className="pbs-admin-fb-toggles">
-                  <label className="pbs-check">
-                    <input
-                      type="checkbox"
-                      disabled={busyId === item.id}
-                      checked={item.showOnExplore}
-                      onChange={(e) => void quickPatch(item, { showOnExplore: e.target.checked }, 'Updated Explore Courses visibility.')}
-                    />
-                    Show text on Explore Courses
-                  </label>
-                  <label className="pbs-check">
-                    <input
-                      type="checkbox"
-                      disabled={busyId === item.id || !item.videoUrl}
-                      checked={item.featuredVideo}
-                      onChange={(e) => void quickPatch(item, { featuredVideo: e.target.checked }, 'Updated Top 5 Video Feedback selection.')}
-                    />
-                    Top 5 Video Feedback (Explore){!item.videoUrl ? ' (add video URL first)' : ''}
-                  </label>
-                  <label className="pbs-check">
-                    <input
-                      type="checkbox"
-                      disabled={busyId === item.id || !item.textFeedback}
-                      checked={item.featuredBrochure}
-                      onChange={(e) => void quickPatch(item, { featuredBrochure: e.target.checked }, 'Updated Top 5 Brochure Text Feedback selection.')}
-                    />
-                    Top 5 Text Feedback (Course Brochure)
-                  </label>
-                </div>
-              )}
-            </article>
-          ))}
+                {item.status === 'approved' && (
+                  <div className="pbs-admin-fb-toggles">
+                    <label className="pbs-check">
+                      <input
+                        type="checkbox"
+                        disabled={busyId === item.id || !hasVideo}
+                        checked={item.featuredVideo}
+                        onChange={(e) => void quickPatch(item, { featuredVideo: e.target.checked }, 'Updated Top 5 Portrait Video selection (text & info appear right under video; never duplicated below).')}
+                      />
+                      Top 5 Portrait Video (Explore — shows review below video){!hasVideo ? ' (add PBS Drive video link first)' : ''}
+                    </label>
+                    <label className="pbs-check">
+                      <input
+                        type="checkbox"
+                        disabled={busyId === item.id}
+                        checked={item.showOnExplore}
+                        onChange={(e) => void quickPatch(item, { showOnExplore: e.target.checked }, 'Updated Explore Courses written review visibility.')}
+                      />
+                      Show in text-only reviews (if not in Top 5 Videos)
+                    </label>
+                    <label className="pbs-check">
+                      <input
+                        type="checkbox"
+                        disabled={busyId === item.id || !item.textFeedback}
+                        checked={item.featuredBrochure}
+                        onChange={(e) => void quickPatch(item, { featuredBrochure: e.target.checked }, 'Updated Top 5 Brochure Text Feedback selection.')}
+                      />
+                      Top 5 Text Feedback (Course Brochure PDF)
+                    </label>
+                  </div>
+                )}
+              </article>
+            );
+          })}
         </div>
       </Panel>
 
@@ -650,7 +918,7 @@ export function PastFeedbackAdmin() {
       {inviteOpen && (
         <DialogForm
           title="Circulate feedback link by email"
-          detail={`Sends your public feedback form (${shareUrl}) so past students can submit text & video reviews.`}
+          detail={`Sends your public feedback form (${shareUrl}) so past students can submit text & portrait 9:16 video reviews.`}
           submit="Send feedback request emails"
           wide
           onClose={() => setInviteOpen(false)}
@@ -698,7 +966,7 @@ function AdminPastFeedbackDialog({
   async function onPhoto(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    try { setPhotoErr(''); setPhoto(await compressPhoto(file)); } catch (err) { setPhotoErr(messageFrom(err)); }
+    try { setPhotoErr(''); setPhoto(await compressImage(file, 360, 0.84)); } catch (err) { setPhotoErr(messageFrom(err)); }
   }
 
   return (
@@ -723,6 +991,7 @@ function AdminPastFeedbackDialog({
           rating: Number(value(form, 'rating') || 5),
           textFeedback: value(form, 'textFeedback'),
           videoUrl: value(form, 'videoUrl'),
+          hostedVideoUrl: value(form, 'hostedVideoUrl'),
           photo,
           status: item ? value(form, 'status') : 'approved',
           showOnExplore: form.has('showOnExplore'),
@@ -768,8 +1037,25 @@ function AdminPastFeedbackDialog({
         </div>
       )}
 
-      <Field label="Text feedback"><textarea name="textFeedback" rows={4} maxLength={2000} defaultValue={item?.textFeedback} /></Field>
-      <Input label="Video feedback URL (YouTube, Google Drive, Vimeo, Loom, MP4)" name="videoUrl" type="url" defaultValue={item?.videoUrl} maxLength={500} />
+      <Field label="Text feedback (appears right below portrait video box & in Brochure Top 5)">
+        <textarea name="textFeedback" rows={4} maxLength={2000} defaultValue={item?.textFeedback} />
+      </Field>
+
+      <Input
+        label="PBS Drive Hosted Portrait Video Link (Used on Website — Google Drive / OneDrive / YouTube Shorts / MP4)"
+        name="hostedVideoUrl"
+        type="url"
+        defaultValue={item?.hostedVideoUrl}
+        maxLength={500}
+        placeholder="https://drive.google.com/file/d/.../view"
+      />
+      <Input
+        label="Original Student Submitted Video Link (for reference / download)"
+        name="videoUrl"
+        type="url"
+        defaultValue={item?.videoUrl}
+        maxLength={500}
+      />
 
       <div className="pbs-form-grid">
         <Input label="Display priority (1 = first)" name="displayOrder" type="number" min="1" max="999" defaultValue={item?.displayOrder ?? 10} />
@@ -784,12 +1070,12 @@ function AdminPastFeedbackDialog({
         )}
       </div>
 
-      <Field label="Student photo (optional)">
+      <Field label="Student portrait thumbnail / photo (optional)">
         <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => void onPhoto(e)} />
       </Field>
 
-      <label className="pbs-check"><input type="checkbox" name="showOnExplore" defaultChecked={item ? item.showOnExplore : true} /> Show text review on Explore Courses</label>
-      <label className="pbs-check"><input type="checkbox" name="featuredVideo" defaultChecked={item ? item.featuredVideo : false} /> Feature in Top 5 Video Feedback on Explore Courses</label>
+      <label className="pbs-check"><input type="checkbox" name="featuredVideo" defaultChecked={item ? item.featuredVideo : false} /> Feature in Top 5 Portrait Video Feedback on Explore Courses (no duplicate text card)</label>
+      <label className="pbs-check"><input type="checkbox" name="showOnExplore" defaultChecked={item ? item.showOnExplore : true} /> Show text review on Explore Courses (for non-video reviews)</label>
       <label className="pbs-check"><input type="checkbox" name="featuredBrochure" defaultChecked={item ? item.featuredBrochure : false} /> Include in Top 5 Text Feedback on Course Brochure PDF</label>
     </DialogForm>
   );

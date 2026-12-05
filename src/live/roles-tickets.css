@@ -1,11 +1,69 @@
-/* PBS Roles, OTP Auth, Leaderboard, Support Tickets & Time-Lapse User History */
+/* PBS Roles, OTP Auth, Login 100% Viewport Fit, Leaderboard, Support Tickets & Time-Lapse User History */
+
+/* Fix Login Page at 100% browser scale so Sign-in card + footer fit cleanly above the fold */
+@media (min-width: 901px) {
+  .pbs-login {
+    padding: clamp(14px, 2.2svh, 28px) clamp(24px, 4vw, 68px);
+    align-items: center;
+  }
+  .pbs-login-pane {
+    padding: 16px 24px 14px;
+    max-height: calc(100svh - 24px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .pbs-login-pane-top {
+    min-height: 22px;
+  }
+  .pbs-login-content {
+    padding: 6px 0 4px;
+  }
+  .pbs-login-heading h1 {
+    font-size: clamp(24px, 2.1vw, 30px);
+    line-height: 1.1;
+  }
+  .pbs-login-heading p {
+    margin-top: 4px;
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  .pbs-login-tabs {
+    margin-top: 10px;
+  }
+  .pbs-login-form {
+    gap: 10px;
+    margin-top: 12px;
+  }
+  .pbs-login-form .pbs-live-field {
+    gap: 3px;
+  }
+  .pbs-login-form .pbs-live-field input {
+    min-height: 40px;
+    padding-block: 8px;
+  }
+  .pbs-login-submit {
+    min-height: 40px;
+  }
+  .pbs-login-admissions {
+    margin-top: 10px;
+    padding-top: 10px;
+    font-size: 13px;
+    gap: 8px;
+  }
+  .pbs-login-footer {
+    padding-top: 8px;
+    font-size: 11.5px;
+    gap: 6px 10px;
+  }
+}
+
 .pbs-google-divider {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin: 14px 0 12px;
+  gap: 10px;
+  margin: 8px 0 8px;
   color: #5d7386;
-  font-size: 12px;
+  font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
@@ -22,15 +80,15 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  min-height: 44px;
-  padding: 10px 16px;
+  min-height: 40px;
+  padding: 8px 14px;
   border-radius: 10px;
   border: 1.5px solid #c7d5e2;
   background: #ffffff;
   color: #0a1d30;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
