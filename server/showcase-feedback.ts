@@ -1,7 +1,7 @@
 import type { Express } from 'express';
 import { requireAccount } from './auth.js';
 import { type Database, type WritableDatabase, makeId, now, transaction } from './database.js';
-import { audit, certificateTemplate } from './academy-data.js';
+import { audit, certificateTemplate, saveSetting, setting } from './academy-data.js';
 import { publicBranding } from './branding.js';
 import { badRequest, conflict, emailAddress, field, integer, limitAttempts, notFound, route } from './http.js';
 import { httpsLink, phoneNumber } from './inputs.js';
@@ -41,16 +41,23 @@ export interface PastStudentFeedbackItem {
 }
 
 const MAX_PHOTO_CHARS = 320_000;
+const MAX_SAMPLE_CERT_CHARS = 2_400_000;
 const THANKS_COOLDOWN_MS = 12 * 60 * 60 * 1000;
+const SAMPLE_CERT_SETTING_KEY = 'showcase_sample_certificate_image';
+const SAMPLE_CERT_REV_KEY = 'showcase_sample_certificate_rev';
 
-function sanitizePhotoDataUrl(input: unknown): string {
+function sanitizeImageDataUrl(input: unknown, maxChars = MAX_PHOTO_CHARS): string {
   if (typeof input !== 'string' || !input.trim()) return '';
   const trimmed = input.trim();
-  if (trimmed.length > MAX_PHOTO_CHARS) {
-    throw badRequest('Student photo is too large. Choose an image under 200 KB.');
+  if (trimmed.length > maxChars) {
+    throw badRequest(
+      maxChars > 500_000
+        ? 'Rendered sample certificate is too large. Try a smaller PDF or image file.'
+        : 'Student photo is too large. Choose an image under 200 KB.'
+    );
   }
   if (!/^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) {
-    throw badRequest('Upload a valid JPG, PNG, or WebP photo.');
+    throw badRequest('Upload a valid PDF, JPG, PNG, or WebP file.');
   }
   return trimmed;
 }
@@ -189,7 +196,48 @@ export function mountShowcaseFeedback(
     next();
   });
 
-  // 2. Delete Lead Student Data (Single & Bulk)
+  // 2. Admin-Managed Sample Certificate (Uploaded from PDF or Image — Shared by Explore Courses & Brochure PDF)
+  app.get('/api/public/showcase-assets/sample-certificate', route(async (_req, res) => {
+    const dataUrl = await setting(db, SAMPLE_CERT_SETTING_KEY);
+    if (!dataUrl) {
+      res.status(404).end();
+      return;
+    }
+    const match = dataUrl.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+    if (!match) {
+      res.status(404).end();
+      return;
+    }
+    const buf = Buffer.from(match[2], 'base64');
+    res.set('Content-Type', match[1] === 'image/jpg' ? 'image/jpeg' : match[1]);
+    res.set('Cache-Control', 'public, max-age=600');
+    res.send(buf);
+  }));
+
+  app.put('/api/admin/showcase-assets/sample-certificate', route(async (req, res) => {
+    const admin = await requireAccount(db, req, 'admin');
+    const image = sanitizeImageDataUrl(req.body?.image, MAX_SAMPLE_CERT_CHARS);
+    if (!image) throw badRequest('Select a Sample Certificate PDF or image to upload.');
+    const rev = makeId().slice(0, 12);
+    await transaction(db, async (tx) => {
+      await saveSetting(tx, SAMPLE_CERT_SETTING_KEY, image);
+      await saveSetting(tx, SAMPLE_CERT_REV_KEY, rev);
+      await audit(tx, admin.id, 'Updated sample certificate', '', 'Live on Explore Courses & Course Brochure PDF');
+    });
+    res.json({ saved: true, url: `/api/public/showcase-assets/sample-certificate?v=${rev}` });
+  }));
+
+  app.delete('/api/admin/showcase-assets/sample-certificate', route(async (req, res) => {
+    const admin = await requireAccount(db, req, 'admin');
+    await transaction(db, async (tx) => {
+      await saveSetting(tx, SAMPLE_CERT_SETTING_KEY, '');
+      await saveSetting(tx, SAMPLE_CERT_REV_KEY, '');
+      await audit(tx, admin.id, 'Reset sample certificate', '', 'Reverted to automatic PBS certificate template');
+    });
+    res.status(204).end();
+  }));
+
+  // 3. Delete Lead Student Data (Single & Bulk)
   app.delete('/api/admin/leads/:id', route(async (req, res) => {
     const admin = await requireAccount(db, req, 'admin');
     const id = field(req.params.id, 'lead ID', 80);
@@ -220,11 +268,10 @@ export function mountShowcaseFeedback(
     res.json({ deleted: removed });
   }));
 
-  // 3. Public Showcase Data for Explore Courses & Brochure PDF
-  //    Includes the real saved PBS certificateTemplate (with logo & signatory assets) for pixel-exact sample rendering.
+  // 4. Public Showcase Data for Explore Courses & Brochure PDF
   app.get('/api/public/showcase-feedback', route(async (_req, res) => {
     await ensureHostedVideoColumn(db);
-    const [videoRows, exploreRows, brochureRows, courseRows, sampleTemplate] = await Promise.all([
+    const [videoRows, exploreRows, brochureRows, courseRows, sampleTemplate, customCert, customCertRev] = await Promise.all([
       db
         .prepare(`SELECT * FROM past_student_feedback
           WHERE status = 'approved' AND featured_video = 1 AND (hosted_video_url <> '' OR video_url <> '')
@@ -242,16 +289,22 @@ export function mountShowcaseFeedback(
         .all(),
       db.prepare('SELECT id, title FROM courses WHERE published = 1 ORDER BY created_at DESC').all(),
       certificateTemplate(db, ''),
+      setting(db, SAMPLE_CERT_SETTING_KEY),
+      setting(db, SAMPLE_CERT_REV_KEY),
     ]);
 
     const videos = videoRows.map((r) => shapeFeedback(r, false));
     const videoIds = new Set(videos.map((v) => v.id));
     const videoNameKeys = new Set(videos.map((v) => `${v.studentName.trim().toLowerCase()}|${v.courseTitle.trim().toLowerCase()}`));
 
-    // Exclude any person already displayed in the Portrait Video Feedback strip
     const exploreReviews = exploreRows
       .map((r) => shapeFeedback(r, false))
       .filter((item) => !videoIds.has(item.id) && !videoNameKeys.has(`${item.studentName.trim().toLowerCase()}|${item.courseTitle.trim().toLowerCase()}`));
+
+    const hasCustomSampleCertificate = Boolean(customCert);
+    const sampleCertificateUrl = hasCustomSampleCertificate
+      ? `/api/public/showcase-assets/sample-certificate?v=${encodeURIComponent(customCertRev || String(customCert.length))}`
+      : '';
 
     res.json({
       videos,
@@ -259,10 +312,12 @@ export function mountShowcaseFeedback(
       brochureReviews: brochureRows.map((r) => shapeFeedback(r, false)),
       courses: courseRows.map((c) => ({ id: String(c.id), title: String(c.title) })),
       sampleTemplate,
+      hasCustomSampleCertificate,
+      sampleCertificateUrl,
     });
   }));
 
-  // 4. Public Shareable Past-Student Feedback Submission (/feedback)
+  // 5. Public Shareable Past-Student Feedback Submission (/feedback)
   app.post('/api/public/past-feedback', limitAttempts(10, hosted ? db : undefined), route(async (req, res) => {
     await ensureHostedVideoColumn(db);
     const studentName = field(req.body?.studentName, 'full name', 120);
@@ -280,7 +335,7 @@ export function mountShowcaseFeedback(
     const rating = integer(req.body?.rating ?? 5, 'rating', 1, 5);
     const textFeedback = field(req.body?.textFeedback, 'text feedback', 2000, false);
     const videoUrl = httpsLink(req.body?.videoUrl, 'portrait video feedback link', false);
-    const photo = sanitizePhotoDataUrl(req.body?.photo);
+    const photo = sanitizeImageDataUrl(req.body?.photo);
     const consent = req.body?.consent === true;
 
     if (!textFeedback && !videoUrl) {
@@ -311,18 +366,21 @@ export function mountShowcaseFeedback(
     });
   }));
 
-  // 5. Admin Past-Student Feedback Management
+  // 6. Admin Past-Student Feedback Management
   app.get('/api/admin/past-feedback', route(async (req, res) => {
     await requireAccount(db, req, 'admin');
     await ensureHostedVideoColumn(db);
-    const [rows, courseRows] = await Promise.all([
+    const [rows, courseRows, customCert, customCertRev] = await Promise.all([
       db
         .prepare(`SELECT * FROM past_student_feedback
           ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END, display_order ASC, created_at DESC LIMIT 200`)
         .all(),
       db.prepare('SELECT id, title FROM courses ORDER BY created_at DESC').all(),
+      setting(db, SAMPLE_CERT_SETTING_KEY),
+      setting(db, SAMPLE_CERT_REV_KEY),
     ]);
     const items = rows.map((r) => shapeFeedback(r, true));
+    const hasCustomSampleCertificate = Boolean(customCert);
     res.json({
       items,
       courses: courseRows.map((c) => ({ id: String(c.id), title: String(c.title) })),
@@ -333,6 +391,10 @@ export function mountShowcaseFeedback(
         featuredBrochure: items.filter((i) => i.status === 'approved' && i.featuredBrochure && i.textFeedback).length,
       },
       shareUrl: `${portalOrigin(req)}/feedback`,
+      hasCustomSampleCertificate,
+      sampleCertificateUrl: hasCustomSampleCertificate
+        ? `/api/public/showcase-assets/sample-certificate?v=${encodeURIComponent(customCertRev || String(customCert.length))}`
+        : '',
     });
   }));
 
@@ -355,7 +417,7 @@ export function mountShowcaseFeedback(
     const textFeedback = field(req.body?.textFeedback, 'text feedback', 2000, false);
     const videoUrl = httpsLink(req.body?.videoUrl, 'student video link', false);
     const hostedVideoUrl = httpsLink(req.body?.hostedVideoUrl, 'PBS Drive hosted video link', false);
-    const photo = sanitizePhotoDataUrl(req.body?.photo);
+    const photo = sanitizeImageDataUrl(req.body?.photo);
     const hasVideo = Boolean(hostedVideoUrl || videoUrl);
     if (!textFeedback && !hasVideo) throw badRequest('Enter text feedback or a portrait video link.');
 
@@ -418,7 +480,7 @@ export function mountShowcaseFeedback(
     const textFeedback = req.body?.textFeedback !== undefined ? field(req.body.textFeedback, 'text feedback', 2000, false) : String(existing.text_feedback);
     const videoUrl = req.body?.videoUrl !== undefined ? httpsLink(req.body.videoUrl, 'student video link', false) : String(existing.video_url);
     const hostedVideoUrl = req.body?.hostedVideoUrl !== undefined ? httpsLink(req.body.hostedVideoUrl, 'PBS Drive hosted video link', false) : String(existing.hosted_video_url || '');
-    const photo = req.body?.photo !== undefined ? sanitizePhotoDataUrl(req.body.photo) : String(existing.photo);
+    const photo = req.body?.photo !== undefined ? sanitizeImageDataUrl(req.body.photo) : String(existing.photo);
     const hasVideo = Boolean(hostedVideoUrl || videoUrl);
 
     const showOnExplore = status === 'approved' ? (req.body?.showOnExplore !== undefined ? Boolean(req.body.showOnExplore) : Boolean(existing.show_on_explore)) : false;
@@ -468,7 +530,7 @@ export function mountShowcaseFeedback(
     res.status(204).end();
   }));
 
-  // 6. Circulate Feedback Link to Past Students by Email
+  // 7. Circulate Feedback Link to Past Students by Email
   app.post('/api/admin/past-feedback/send-invite', limitAttempts(10, hosted ? db : undefined), route(async (req, res) => {
     const admin = await requireAccount(db, req, 'admin');
     const senderId = await manualMailSender(db, admin.id);

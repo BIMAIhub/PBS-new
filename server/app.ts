@@ -95,7 +95,7 @@ export async function createPortalApp(hosted = false, dependencies: {microsoftGr
   app.use('/api/admin/courses',express.json({limit:'512kb'}));
   app.use('/api/public/past-feedback',express.json({limit:'512kb'}));
   app.use('/api/admin/past-feedback',express.json({limit:'512kb'}));
-  app.use('/api/admin/showcase-assets',express.json({limit:'2mb'}));
+  app.use('/api/admin/showcase-assets',express.json({limit:'3mb'}));
   app.use('/api', express.json({ limit: '256kb' }));
   app.use('/api', (req, res, next) => {
     const change = !['GET','HEAD','OPTIONS'].includes(req.method) &&
