@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="960" y2="540" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#091C30"/>
+      <stop offset="55%" stop-color="#12385C"/>
+      <stop offset="100%" stop-color="#176BB7"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" stroke="#EFE7D5" stroke-opacity="0.06" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="960" height="540" fill="url(#bg)"/>
+  <rect width="960" height="540" fill="url(#grid)"/>
+  <!-- Multi-Discipline Stacked BIM Layers -->
+  <!-- Layer 3: MEP -->
+  <polygon points="480,210 730,115 480,45 230,115" fill="#176BB7" fill-opacity="0.45" stroke="#5AB0F5" stroke-width="2"/>
+  <path d="M350 115 L480 165 L610 115" stroke="#EFE7D5" stroke-width="5" stroke-linecap="round"/>
+  <!-- Layer 2: Architecture -->
+  <polygon points="480,305 730,210 480,140 230,210" fill="#EFE7D5" fill-opacity="0.88" stroke="#D4A94D" stroke-width="2.5"/>
+  <polygon points="480,270 620,217 480,175 340,217" fill="#176BB7" fill-opacity="0.28" stroke="#176BB7" stroke-width="1.5"/>
+  <!-- Layer 1: Structure -->
+  <polygon points="480,400 730,305 480,235 230,305" fill="#0B2239" fill-opacity="0.92" stroke="#D4A94D" stroke-width="2"/>
+  <line x1="355" y1="270" x2="605" y2="340" stroke="#D4A94D" stroke-opacity="0.65" stroke-width="2"/>
+  <line x1="605" y1="270" x2="355" y2="340" stroke="#D4A94D" stroke-opacity="0.65" stroke-width="2"/>
+  <!-- Vertical Alignment Guides -->
+  <g stroke="#D4A94D" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="5 5">
+    <line x1="230" y1="115" x2="230" y2="305"/>
+    <line x1="730" y1="115" x2="730" y2="305"/>
+  </g>
+  <!-- Layer Labels -->
+  <g font-family="system-ui, sans-serif" font-size="12" font-weight="700">
+    <text x="752" y="120" fill="#5AB0F5">03 · MEP SYSTEMS</text>
+    <text x="752" y="215" fill="#EFE7D5">02 · ARCHITECTURE</text>
+    <text x="752" y="310" fill="#D4A94D">01 · STRUCTURE</text>
+  </g>
+  <path d="M40 70V40H70 M920 70V40H890 M40 470V500H70 M920 470V500H890" stroke="#D4A94D" stroke-opacity="0.6" stroke-width="2"/>
+  <rect x="48" y="424" width="315" height="60" rx="12" fill="#081829" fill-opacity="0.82" stroke="#D4A94D" stroke-opacity="0.5"/>
+  <text x="68" y="451" fill="#D4A94D" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" letter-spacing="2">PRAGMATIC BIM SOLUTION</text>
+  <text x="68" y="472" fill="#F4F7FA" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="600">Multi-Discipline BIM Foundations</text>
+</svg>

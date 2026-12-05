@@ -1,36 +1,100 @@
-import { useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { ImagePlus, Plus, RotateCcw, X } from 'lucide-react';
 import type { AccessPackage, AccessDelivery, EnrollmentDecision } from './admissions-types';
 export { StudentAccessDialog as TemporaryAccess } from './AccessSharing';
 import { PortalDialog } from '../components/student-dashboard/PortalUI';
-import { send } from './api';
+import { messageFrom, send } from './api';
 import { BatchEnrollmentSelect } from './Batches';
 import { useAdminUploads } from './AdminUploads';
-import type { Account, AssessmentQuestion, Course, Enrollment, Lesson, Module, Receipt, StudentRecord } from './types';
-import { Button, DialogForm, Empty, Field, Input, money, paise, useApiResource, value } from './ui';
+import { compressCourseCoverFile, COURSE_COVER_PRESETS, coverLabel, resolveCourseCover } from './course-covers';
+import type { Account, AssessmentQuestion, Course, CourseResource, Enrollment, Lesson, Module, Receipt, StudentRecord } from './types';
+import { Button, DialogForm, Empty, Field, FormError, Input, money, paise, useApiResource, value } from './ui';
 
 type Save = () => Promise<void>;
 type FormProps = { onClose: () => void; onSaved: Save };
 
 export function CourseForm({ course, onClose, onSaved }: FormProps & { course?: Course }) {
-  return <DialogForm title={course ? 'Edit course' : 'Create a course'} submit="Save course" onClose={onClose} wide
+  const [title, setTitle] = useState(course?.title || '');
+  const [category, setCategory] = useState(course?.category || '');
+  const [coverImage, setCoverImage] = useState(course?.coverImage || '');
+  const [coverError, setCoverError] = useState('');
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const previewSrc = resolveCourseCover({ title, category, coverImage });
+
+  return <DialogForm title={course ? 'Edit course' : 'Create a course'} submit="Save course" submitDisabled={uploadingCover} onClose={onClose} wide
     onSubmit={async form => {
       await send(course ? `/admin/courses/${course.id}` : '/admin/courses', {
         title: value(form, 'title'), category: value(form, 'category'), instructor: value(form, 'instructor'),
         schedule: value(form, 'schedule'), description: value(form, 'description'), fee: paise(form, 'fee'),
-        published: form.has('published'),
+        published: form.has('published'), coverImage,
       }, course ? 'PATCH' : 'POST');
       await onSaved();
     }}>
-    <Input label="Course title" name="title" defaultValue={course?.title} maxLength={160} required />
+    <Input label="Course title" name="title" value={title} onChange={e => setTitle(e.target.value)} maxLength={160} required />
     <div className="pbs-form-grid">
-      <Input label="Category" name="category" defaultValue={course?.category} maxLength={80} placeholder="Revit, Navisworks or BIM management" required />
+      <Input label="Category" name="category" value={category} onChange={e => setCategory(e.target.value)} maxLength={80} placeholder="Revit, Navisworks or BIM management" required />
       <Input label="Course fee (₹)" name="fee" type="number" step=".01" min="0" defaultValue={(course?.fee ?? 0) / 100} required />
       <Input label="Instructor" name="instructor" defaultValue={course?.instructor} maxLength={120} />
       <Input label="Schedule" name="schedule" defaultValue={course?.schedule} maxLength={160} />
     </div>
     <Field label="Description"><textarea name="description" rows={4} maxLength={3000} defaultValue={course?.description} /></Field>
+    <div className="pbs-inset pbs-cover-picker">
+      <div className="pbs-cover-preview-row">
+        <img className="pbs-cover-preview-img" src={previewSrc} alt="Selected course cover preview" />
+        <div className="pbs-cover-preview-meta">
+          <strong>Course cover image</strong>
+          <p className="pbs-muted pbs-small">Selected: {coverLabel(coverImage, { title, category })}</p>
+          <div className="pbs-actions">
+            <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" hidden onChange={async event => {
+              const file = event.target.files?.[0];
+              event.target.value = '';
+              if (!file) return;
+              setUploadingCover(true);
+              setCoverError('');
+              try {
+                setCoverImage(await compressCourseCoverFile(file));
+              } catch (problem) {
+                setCoverError(messageFrom(problem));
+              } finally {
+                setUploadingCover(false);
+              }
+            }} />
+            <Button quiet disabled={uploadingCover} onClick={() => fileRef.current?.click()}><ImagePlus size={15} /> {uploadingCover ? 'Processing…' : 'Upload custom image'}</Button>
+            {coverImage && <Button quiet onClick={() => { setCoverImage(''); setCoverError(''); }}><RotateCcw size={15} /> Use auto default</Button>}
+          </div>
+          <p className="pbs-muted pbs-small">Leave on auto default for a course-wise PBS cover, pick one of the 10 themed designs below, or upload your own PNG/JPG/WebP.</p>
+        </div>
+      </div>
+      <FormError error={coverError} />
+      <div className="pbs-cover-gallery" role="radiogroup" aria-label="Course cover presets">
+        {COURSE_COVER_PRESETS.map(preset => {
+          const selected = coverImage === preset.url;
+          return <button type="button" key={preset.id} className={`pbs-cover-option ${selected ? 'is-selected' : ''}`} aria-pressed={selected}
+            onClick={() => { setCoverImage(preset.url); setCoverError(''); }}>
+            <img src={preset.url} alt={preset.label} loading="lazy" />
+            <span>{preset.label}</span>
+          </button>;
+        })}
+      </div>
+    </div>
     <label className="pbs-check"><input type="checkbox" name="published" defaultChecked={course?.published} /> Show in the enrollment catalog</label>
+  </DialogForm>;
+}
+
+export function DuplicateCourseForm({ course, onClose, onSaved }: FormProps & { course: Course }) {
+  const defaultTitle = `${course.title} (Copy)`.slice(0, 160);
+  const videoCount = course.modules.reduce((sum, mod) => sum + mod.lessons.length, 0);
+  return <DialogForm title="Duplicate full course" detail={course.title} submit="Duplicate course" onClose={onClose}
+    onSubmit={async form => {
+      await send(`/admin/courses/${course.id}/duplicate`, { title: value(form, 'title') });
+      await onSaved();
+    }}>
+    <Input label="New course title" name="title" defaultValue={defaultTitle} maxLength={160} required />
+    <div className="pbs-inset">
+      <p><strong>Included in the copy:</strong> Course details, cover image, public course page, {course.modules.length} {course.modules.length === 1 ? 'module' : 'modules'}, {videoCount} {videoCount === 1 ? 'video' : 'videos'}, default module &amp; video release rules, practice resources, assignments, MCQ tests, final assessment and course certificate design.</p>
+      <p className="pbs-muted"><strong>Kept separate:</strong> Student enrollments, payments, batches, live sessions, submissions, watch progress and issued certificates are not copied. The duplicate starts as a Draft so you can review it before publishing.</p>
+    </div>
   </DialogForm>;
 }
 
@@ -77,19 +141,37 @@ export function VideoForm({ course, moduleId, lesson, onClose, onSaved }: FormPr
   </DialogForm>;
 }
 
-export function CourseLinkForm({ course, kind, onClose, onSaved }: FormProps & { course: Course; kind: 'resource' | 'session' }) {
+export function CourseLinkForm({ course, kind, resource, onClose, onSaved }: FormProps & { course: Course; kind: 'resource' | 'session'; resource?: CourseResource }) {
   const session = kind === 'session';
-  return <DialogForm title={session ? 'Schedule a live session' : 'Add a course resource'} detail={course.title} submit="Save" onClose={onClose}
+  const editing = !session && Boolean(resource);
+  return <DialogForm title={session ? 'Schedule a live session' : editing ? 'Edit course resource' : 'Add a course resource'} detail={course.title} submit={editing ? 'Save resource' : 'Save'} onClose={onClose}
     onSubmit={async form => {
-      await send(`/admin/courses/${course.id}/links`, {
-        kind, title: value(form, 'title'), url: value(form, 'url'),
-        startsAt: session ? new Date(value(form, 'start')).toISOString() : undefined,
-      });
+      if (editing && resource) {
+        await send(`/admin/courses/${course.id}/links/${resource.id}`, {
+          title: value(form, 'title'), url: value(form, 'url'),
+        }, 'PATCH');
+      } else {
+        await send(`/admin/courses/${course.id}/links`, {
+          kind, title: value(form, 'title'), url: value(form, 'url'),
+          startsAt: session ? new Date(value(form, 'start')).toISOString() : undefined,
+        });
+      }
       await onSaved();
     }}>
-    <Input label={session ? 'Session title' : 'Resource title'} name="title" maxLength={160} required />
+    <Input label={session ? 'Session title' : 'Resource title'} name="title" defaultValue={resource?.title} maxLength={160} required />
     {session && <Input label="Starts at" name="start" type="datetime-local" required note="Enter the time in your current time zone." />}
-    <Input label={session ? 'Meeting link' : 'Resource link'} name="url" type="url" required />
+    <Input label={session ? 'Meeting link' : 'Resource link'} name="url" type="url" defaultValue={resource?.url} required />
+  </DialogForm>;
+}
+
+export function DeleteCourseLinkForm({ course, resource, onClose, onSaved }: FormProps & { course: Course; resource: CourseResource }) {
+  return <DialogForm title="Delete course resource" detail={course.title} submit="Delete resource" onClose={onClose}
+    onSubmit={async () => {
+      await send(`/admin/courses/${course.id}/links/${resource.id}`, undefined, 'DELETE');
+      await onSaved();
+    }}>
+    <p>Remove <strong>{resource.title}</strong> from this course?</p>
+    <p className="pbs-muted">Students will no longer see this link under Additional course links. The external destination itself is not modified.</p>
   </DialogForm>;
 }
 
@@ -231,5 +313,31 @@ export function RecordPaymentForm({ enrollment, onClose, onSaved }: {
       defaultValue={enrollment.requestedPayment ? enrollment.requestedPayment / 100 : ''} required />
     <PaymentDetails reference={enrollment.reference} />
     <label className="pbs-check"><input type="checkbox" name="verified" required /> I verified that PBS received this payment.</label>
+  </DialogForm>;
+}
+
+export function EditAgreedFeeForm({ enrollment, onClose, onSaved }: {
+  enrollment: Enrollment; onClose: () => void; onSaved: () => Promise<void>;
+}) {
+  const [feeInput, setFeeInput] = useState((enrollment.total / 100).toFixed(2));
+  const parsedPaise = Math.round(Number(feeInput) * 100);
+  const validNumber = feeInput.trim() !== '' && Number.isFinite(parsedPaise) && parsedPaise >= 0;
+  const nextBalance = validNumber ? parsedPaise - enrollment.paid : enrollment.total - enrollment.paid;
+  return <DialogForm title="Update agreed fee" detail={`${enrollment.studentName} · ${enrollment.courseTitle}`} submit="Save agreed fee" onClose={onClose}
+    onSubmit={async form => {
+      await send(`/admin/enrollments/${enrollment.id}/fee`, {
+        total: paise(form, 'total'),
+        expectedTotal: enrollment.total,
+        reason: value(form, 'reason'),
+      }, 'PATCH');
+      await onSaved();
+    }}>
+    <div className="pbs-inset">
+      <p className="pbs-muted">Current agreed fee <strong>{money(enrollment.total)}</strong> · Verified paid <strong>{money(enrollment.paid)}</strong> · Current balance <strong>{money(enrollment.total - enrollment.paid)}</strong></p>
+      {validNumber && <p className="pbs-muted">New outstanding balance: <strong>{nextBalance < 0 ? 'Below verified payments' : money(nextBalance)}</strong></p>}
+    </div>
+    <Input label="New agreed fee (₹)" name="total" type="number" step=".01" min={(enrollment.paid / 100).toFixed(2)} value={feeInput} onChange={event => setFeeInput(event.target.value)} required />
+    <Field label="Reason for update (optional)" note="Recorded in the academy activity log."><textarea name="reason" rows={3} maxLength={500} placeholder="e.g. Discount applied, revised installment agreement or fee adjustment" /></Field>
+    <p className="pbs-muted pbs-small">Previously issued payment receipts keep their original snapshot. The student’s balance, fee statement and payment ledger update immediately.</p>
   </DialogForm>;
 }

@@ -5,7 +5,7 @@ import type { Express } from 'express';
 import { requireAccount } from './auth.js';
 import { type WritableDatabase, makeId, now, transaction } from './database.js';
 import { academyWorkspace, audit, certificateRecords, certificateTemplate, paymentSettings, saveSetting } from './academy-data.js';
-import { badRequest, conflict, field, limitAttempts, notFound, RequestError, route } from './http.js';
+import { badRequest, conflict, field, integer, limitAttempts, notFound, RequestError, route } from './http.js';
 import { enrollmentById, hasCourseAccess, requireCompletedLessons } from './records.js';
 import { verifyPassword } from './passwords.js';
 import {portalOrigin} from './microsoft.js';
@@ -37,6 +37,31 @@ export function mountAcademy(app: Express, db: WritableDatabase, hosted: boolean
       await audit(tx, admin.id, 'Payment destination updated', '', paymentUpiId || 'Student UPI payments paused.');
     });
     res.status(204).end();
+  }));
+
+  app.patch('/api/admin/enrollments/:id/fee', route(async (req, res) => {
+    const admin = await requireAccount(db, req, 'admin');
+    const total = integer(req.body?.total, 'agreed fee', 0);
+    const reason = field(req.body?.reason, 'update reason', 500, false);
+    const updated = await transaction(db, async tx => {
+      const enrollment = await enrollmentById(tx, req.params.id);
+      if (enrollment.status === 'rejected') throw conflict('Cannot change the agreed fee for a declined enrollment.');
+      if (req.body?.expectedTotal !== undefined && integer(req.body.expectedTotal, 'current agreed fee', 0) !== enrollment.total) {
+        throw conflict('The agreed fee changed elsewhere. Refresh and try again.');
+      }
+      if (total < enrollment.paid) {
+        throw conflict(`The agreed fee cannot be less than verified payments already recorded (INR ${(enrollment.paid / 100).toFixed(2)}).`);
+      }
+      if (enrollment.requestedPayment > 0 && enrollment.requestedPayment > total - enrollment.paid) {
+        throw conflict('Decline or verify the pending reported payment first, or set the agreed fee at least equal to verified plus reported payments.');
+      }
+      if (total !== enrollment.total) {
+        await tx.prepare('UPDATE enrollments SET total = ? WHERE id = ?').run(total, enrollment.id);
+        await audit(tx, admin.id, 'Agreed fee updated', enrollment.id, `${enrollment.studentName} · ${enrollment.courseTitle} · INR ${(enrollment.total / 100).toFixed(2)} → INR ${(total / 100).toFixed(2)}${reason ? ` · ${reason}` : ''}`);
+      }
+      return enrollmentById(tx, enrollment.id);
+    });
+    res.json({ enrollment: updated });
   }));
 
   app.patch('/api/admin/enrollments/:id/details', route(async (req, res) => {

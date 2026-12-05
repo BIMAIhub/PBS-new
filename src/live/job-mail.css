@@ -1,0 +1,100 @@
+.pbs-job-builder {
+  display: grid;
+  gap: 14px;
+}
+
+.pbs-job-card-editor {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid #d4a94d66;
+  background: #f9f6ee;
+}
+
+.pbs-job-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #e1d5b8;
+}
+
+.pbs-job-card-head-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pbs-job-logo-preview {
+  width: 44px;
+  height: 44px;
+  border-radius: 9px;
+  border: 1px solid #cfdce8;
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.pbs-job-logo-preview img {
+  max-width: 38px;
+  max-height: 36px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+.pbs-job-linkedin-box {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #eef5fc;
+  border: 1px solid #c5daf0;
+}
+
+.pbs-job-linkedin-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.pbs-job-linkedin-row > :first-child {
+  flex: 1 1 260px;
+}
+
+.pbs-job-linkedin-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #0a66c2;
+}
+
+.pbs-job-linkedin-badge span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  background: #0a66c2;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.pbs-job-img-thumb {
+  max-width: 240px;
+  max-height: 120px;
+  border-radius: 8px;
+  border: 1px solid #c5daf0;
+  object-fit: cover;
+}

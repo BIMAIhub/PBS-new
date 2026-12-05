@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 72" role="img" aria-label="AECOM">
+  <g transform="translate(22,20)" fill="#111111">
+    <path d="M0,32 L13,0 H21 L34,32 H26 L23.3,24.5 H10.7 L8,32 Z M12.8,18.5 H21.2 L17,6.8 Z"/>
+    <rect x="40" y="1" width="24" height="5.5"/>
+    <rect x="40" y="13.2" width="20" height="5.5"/>
+    <rect x="40" y="26" width="24" height="5.5"/>
+    <text x="70" y="31.5" font-family="Arial, Helvetica, sans-serif" font-size="35" font-weight="800" letter-spacing="1.5" fill="#111111">COM</text>
+  </g>
+</svg>

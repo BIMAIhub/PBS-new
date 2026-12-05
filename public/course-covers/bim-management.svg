@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" role="img" aria-label="BIM Management and ISO 19650">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#081728"/>
+      <stop offset="55%" stop-color="#0E2B48"/>
+      <stop offset="100%" stop-color="#174978"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#F4F7FA" stroke-opacity="0.06" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="960" height="600" fill="url(#bg)"/>
+  <rect width="960" height="600" fill="url(#grid)"/>
+  <!-- Orbit rings (CDE Lifecycle) -->
+  <g transform="translate(480,300)" fill="none">
+    <circle r="215" stroke="#2D7CC7" stroke-opacity="0.35" stroke-width="2" stroke-dasharray="10 10"/>
+    <circle r="155" stroke="#D4A94D" stroke-opacity="0.55" stroke-width="2.5"/>
+    <circle r="92" fill="#0B2239" stroke="#EFE7D5" stroke-width="2.5"/>
+    <!-- Central isometric federated cube -->
+    <polygon points="0,-54 50,-26 0,2 -50,-26" fill="#EFE7D5"/>
+    <polygon points="-50,-26 0,2 0,56 -50,28" fill="#176BB7"/>
+    <polygon points="0,2 50,-26 50,28 0,56" fill="#D4A94D"/>
+    <!-- 4 Discipline / ISO 19650 Stage Nodes -->
+    <g>
+      <line x1="-155" y1="0" x2="-92" y2="0" stroke="#EFE7D5" stroke-width="2.5"/>
+      <circle cx="-185" cy="0" r="34" fill="#113356" stroke="#D4A94D" stroke-width="3"/>
+      <rect x="-200" y="-12" width="30" height="24" rx="4" fill="#D4A94D"/>
+    </g>
+    <g>
+      <line x1="155" y1="0" x2="92" y2="0" stroke="#EFE7D5" stroke-width="2.5"/>
+      <circle cx="185" cy="0" r="34" fill="#113356" stroke="#5CB4FF" stroke-width="3"/>
+      <polygon points="185,-16 202,12 168,12" fill="#5CB4FF"/>
+    </g>
+    <g>
+      <line x1="0" y1="-155" x2="0" y2="-92" stroke="#EFE7D5" stroke-width="2.5"/>
+      <circle cx="0" cy="-185" r="34" fill="#113356" stroke="#EFE7D5" stroke-width="3"/>
+      <circle cx="0" cy="-185" r="12" fill="#EFE7D5"/>
+    </g>
+    <g>
+      <line x1="0" y1="155" x2="0" y2="92" stroke="#EFE7D5" stroke-width="2.5"/>
+      <circle cx="0" cy="185" r="34" fill="#113356" stroke="#D4A94D" stroke-width="3"/>
+      <path d="M-12,185 L-3,194 L14,176" stroke="#D4A94D" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+  <g stroke="#D4A94D" stroke-opacity="0.45" stroke-width="2" fill="none">
+    <path d="M36 72 V36 H72"/><path d="M924 72 V36 H888"/>
+    <path d="M36 528 V564 H72"/><path d="M924 528 V564 H888"/>
+  </g>
+</svg>

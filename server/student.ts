@@ -12,6 +12,7 @@ import { assignEnrollmentBatch,requireLessonRelease } from './learning-access.js
 import { requireWatchCompletion } from './learning-progress.js';
 import { activeStudent } from './access-controls.js';
 import { enrollmentCounts, learnerCommunity, publishedFeedback } from './feedback.js';
+import { recordActivity, requestLocation } from './activity.js';
 import {
   checkReference, courseById, courses, enrollmentById, getAssessment, hasCourseAccess,
   portfolio, requireCompletedLessons, studentWorkspace
@@ -140,13 +141,18 @@ export function mountStudent(app: Express, db: WritableDatabase, hosted: boolean
 
   app.post('/api/student/lessons/:id/completion', route(async (req, res) => {
     const account = await requireAccount(db, req, 'student');
-    const lesson = await db.prepare(`SELECT m.course_id AS courseId FROM lessons l JOIN modules m ON m.id = l.module_id
-      WHERE l.id = ?`).get(req.params.id) as { courseId: string } | undefined;
+    const lesson = await db.prepare(`SELECT m.course_id AS courseId, l.title FROM lessons l JOIN modules m ON m.id = l.module_id
+      WHERE l.id = ?`).get(req.params.id) as { courseId: string; title: string } | undefined;
     if (!lesson || !await hasCourseAccess(db, account, lesson.courseId)) throw notFound('This lesson is unavailable.');
     await requireLessonRelease(db,account,req.params.id);
     if (req.body?.completed === true) {
       await requireWatchCompletion(db,account.id,req.params.id);
       await db.prepare('INSERT OR IGNORE INTO completions VALUES (?, ?, ?)').run(account.id, req.params.id, now());
+      await recordActivity(db, {
+        actorId: account.id, actorName: account.name, actorRole: 'student',
+        eventType: 'lesson_complete', courseId: lesson.courseId, targetId: req.params.id,
+        detail: `Completed recorded lesson: ${lesson.title}`, location: requestLocation(req),
+      });
     } else if (req.body?.completed === false) {
       await db.prepare('DELETE FROM completions WHERE account_id = ? AND lesson_id = ?').run(account.id, req.params.id);
     } else throw badRequest('Choose a lesson completion status.');

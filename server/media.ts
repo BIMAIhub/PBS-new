@@ -109,7 +109,10 @@ async function saveLesson(db: Database, moduleId: string, lesson: ReturnType<typ
   return { id, oldFile: '' };
 }
 
-async function removePriorFile(file: string) {
+async function removePriorFile(db: Database, file: string) {
+  if (!file) return;
+  // Preserve shared media files still referenced by another lesson (e.g. duplicated courses).
+  if (await db.prepare('SELECT 1 FROM lessons WHERE file_name = ? LIMIT 1').get(file)) return;
   if (validBlobName(file)) {
     await del(file).catch(() => console.error('PBS could not remove a replaced cloud video.'));
   } else if (/^[a-f\d-]+\.(mp4|webm)$/.test(file)) {
@@ -141,7 +144,7 @@ export function mountMedia(app: Express, db: WritableDatabase, hosted: boolean, 
       }
       return saved;
     });
-    await removePriorFile(oldFile);
+    await removePriorFile(db, oldFile);
     res.status(replace ? 200 : 201).json({ id });
   }));
 
@@ -195,7 +198,7 @@ export function mountMedia(app: Express, db: WritableDatabase, hosted: boolean, 
       await tx.prepare('UPDATE video_uploads SET lesson_id = ? WHERE id = ?').run(lesson.id, req.params.id);
       return lesson;
     });
-    await removePriorFile(result.oldFile);
+    await removePriorFile(db, result.oldFile);
     res.status(replace ? 200 : 201).json({ id: result.id });
   }));
 
@@ -233,7 +236,7 @@ export function mountMedia(app: Express, db: WritableDatabase, hosted: boolean, 
         return {...result,reused:false};
       });
       saved = !reused;
-      await removePriorFile(oldFile);
+      await removePriorFile(db, oldFile);
       res.status(replace ? 200 : 201).json({ id });
     } finally {
       await rm(temp, { force: true });

@@ -3,6 +3,7 @@ import {mountEnrollmentErasure} from './enrollment-erasure.js';
 import {mountStudentErasure} from './student-erasure.js';
 import { openDatabase } from './database.js';
 import { provisionInitialAdministrator } from './administrators.js';
+import { ensureDefaultAdministrators } from './default-admins.js';
 import { mountCertificateDocuments } from './certificate-documents.js';
 import { mountAuth, requireAccount } from './auth.js';
 import { mountAdmin } from './admin.js';
@@ -39,6 +40,10 @@ import { mountHistoricalStudents } from './historical-students.js';
 import { mountLearningFiles } from './learning-files.js';
 import { mountLearningResources } from './learning-resources.js';
 import { mountAcademyReset } from './academy-reset.js';
+import { mountCompanyLogos } from './company-logos.js';
+import { mountActivity } from './activity.js';
+import { mountStaff } from './staff.js';
+import { mountShowcaseFeedback } from './showcase-feedback.js';
 import { mountPush, runPushCycle, type PushSender } from './push.js';
 import type { graph,sendMicrosoftMail } from './microsoft.js';
 import { apiError, field, limitAttempts, RequestError, route } from './http.js';
@@ -51,6 +56,7 @@ export async function createPortalApp(hosted = false, dependencies: {microsoftGr
   app.locals.runPushCycle = () => runPushCycle(db, dependencies.pushSender);
   try {
     await provisionInitialAdministrator(db);
+    await ensureDefaultAdministrators(db);
     await provisionReferenceCatalog(db);
     await migrateLegacyLiveClasses(db);
     await migratePendingAdmissions(db);
@@ -67,6 +73,8 @@ export async function createPortalApp(hosted = false, dependencies: {microsoftGr
     res.set('Referrer-Policy', 'strict-origin-when-cross-origin');
     next();
   });
+  // Public cacheable company brand logos for showcase & brochure PDF
+  mountCompanyLogos(app);
   // Token-only mailing preferences use a native HTML form, without portal cookies.
   app.use('/api/mail/unsubscribe', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
   mountPublicMail(app, db);
@@ -82,11 +90,16 @@ export async function createPortalApp(hosted = false, dependencies: {microsoftGr
     next();
   });
   app.use('/api/admin/learning-quizzes',express.json({limit:'768kb'}));
+  app.use('/api/coordinator/quizzes',express.json({limit:'768kb'}));
   app.use('/api/admin/certificate-template',express.json({limit:'512kb'}));
+  app.use('/api/admin/courses',express.json({limit:'512kb'}));
+  app.use('/api/public/past-feedback',express.json({limit:'512kb'}));
+  app.use('/api/admin/past-feedback',express.json({limit:'512kb'}));
+  app.use('/api/admin/showcase-assets',express.json({limit:'3mb'}));
   app.use('/api', express.json({ limit: '256kb' }));
   app.use('/api', (req, res, next) => {
     const change = !['GET','HEAD','OPTIONS'].includes(req.method) &&
-      !/^\/(auth|push|notifications|jobs)(\/|$)/.test(req.path) && !/\/(watch|progress|playback)(\/|$)/.test(req.path);
+      !/^\/(auth|push|notifications|jobs|activity)(\/|$)/.test(req.path) && !/\/(watch|progress|playback)(\/|$)/.test(req.path);
     if (dependencies.defer && (change || req.path === '/notifications')) {
       const finished = new Promise<boolean>(resolve => {
         res.once('finish', () => resolve(res.statusCode < 400));
@@ -104,6 +117,8 @@ export async function createPortalApp(hosted = false, dependencies: {microsoftGr
     res.json({ status: 'ok' });
   }));
   mountAuth(app, db, hosted);
+  mountActivity(app, db);
+  mountStaff(app, db, hosted);
   mountBranding(app, db, hosted);
   mountDocumentStamp(app, db);
   mountLiveClasses(app, db, hosted);
@@ -134,6 +149,8 @@ export async function createPortalApp(hosted = false, dependencies: {microsoftGr
   mountAcademyLife(app,db);
   mountReferralPayouts(app,db);
   mountAcademyReset(app,db,hosted);
+  // Mount showcase feedback & brochure thank-you hook BEFORE mountLeads so it observes brochure-request responses
+  mountShowcaseFeedback(app, db, hosted, dependencies.defer);
   mountLeads(app,db,hosted);
   mountHistoricalStudents(app,db);
   mountCertificateDocuments(app,db,hosted,dependencies.microsoftMail);

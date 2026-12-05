@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, BookOpen, Check, ChevronDown, CircleHelp, LockKeyhole, Maximize, Minimize, PanelRightClose, PanelRightOpen, Play, Search } from 'lucide-react';
+import { ArrowRight, BookOpen, Check, ChevronDown, CircleHelp, ExternalLink as ExternalIcon, File, LockKeyhole, Maximize, Minimize, PanelRightClose, PanelRightOpen, Play, Search } from 'lucide-react';
 import { PortalDialog } from '../components/student-dashboard/PortalUI';
 import { messageFrom, send } from './api';
 import type { Course, Lesson } from './types';
@@ -7,6 +7,7 @@ import { Button, dateTimeLabel, Empty, Field, FormError, Input, useApiResource, 
 import { ResourceLibrary } from './LearningResources';
 import { LessonPlayer } from './LessonPlayer';
 import { usePlaybackProgress } from './usePlaybackProgress';
+import './classroom-layout.css';
 
 export function Classroom({ course, completed, onClose, onCompletion, onAssessment, studentId }: {
   course: Course;
@@ -21,7 +22,6 @@ export function Classroom({ course, completed, onClose, onCompletion, onAssessme
   const [query, setQuery] = useState('');
   const [panel, setPanel] = useState<'content' | 'discussion'>('content');
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
   const [report, setReport] = useState(false);
   const [sent, setSent] = useState(false);
   const [focusMode, setFocusMode] = useState(false), [fullscreen, setFullscreen] = useState(false);
@@ -63,44 +63,50 @@ export function Classroom({ course, completed, onClose, onCompletion, onAssessme
     window.addEventListener('keydown', keyboard); return () => window.removeEventListener('keydown', keyboard);
   }, []);
 
-  async function toggleCompletion() {
-    if (!active || !onCompletion || busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      await onCompletion(active, !lessonDone);
-    } catch (problem) {
-      setError(messageFrom(problem));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const activeModuleId = active ? course.modules.find(m => m.lessons.some(l => l.id === active.id))?.id : undefined;
 
   return <PortalDialog title="Classroom" className={`pbs-classroom-dialog ${focusMode ? 'pbs-focus-mode' : ''}`} onClose={closeClassroom}>
     <p className="pbs-classroom-course">{course.title}</p>
     {all.length === 0 ? <Empty title="Lessons are being prepared">Published lessons appear here when PBS adds them to the course.</Empty> :
       <div className="pbs-classroom-layout">
         <section className="pbs-classroom-main" aria-label="Lesson player">
-          <div className="pbs-player-toolbar"><span>{focusMode ? 'Focus mode' : 'Lesson player'}</span><div><Button quiet onClick={() => setFocusMode(current => !current)}>{focusMode ? <PanelRightOpen size={17} /> : <PanelRightClose size={17} />}{focusMode ? 'Exit focus' : 'Focus mode'}</Button><Button quiet onClick={() => void toggleFullscreen()}>{fullscreen ? <Minimize size={17} /> : <Maximize size={17} />}Fullscreen</Button></div></div>
+          <div className="pbs-player-toolbar"><span>{focusMode ? 'Focus mode' : 'Lesson player'}</span><div><Button quiet onClick={() => setFocusMode(current => !current)}>{focusMode ? <PanelRightOpen size={15} /> : <PanelRightClose size={15} />}{focusMode ? 'Exit focus' : 'Focus mode'}</Button><Button quiet onClick={() => void toggleFullscreen()}>{fullscreen ? <Minimize size={15} /> : <Maximize size={15} />}Fullscreen</Button></div></div>
           <div className="pbs-player" ref={player}>
             {studentId && <span className="pbs-player-watermark">PBS · {studentId}</span>}
-            {!active?<div className="pbs-playback-error"><LockKeyhole/><h3>Your next module opens with your live session</h3><p>See the module schedule and check Live sessions for the next class.</p></div>:!playback.ready ? <p className="pbs-playback-loading" role="status">Restoring your saved place…</p> : active && <LessonPlayer key={`${active.id}:${active.mediaKey || ''}`} lesson={active} videoRef={video} trackViewing={Boolean(studentId)} onComplete={()=>{if(onCompletion&&!completed.has(active.id))void onCompletion(active,true).catch(e=>setError(messageFrom(e)));}}
+            {!active?<div className="pbs-playback-error"><LockKeyhole/><h3>Your next lesson is currently locked</h3><p>Check the release schedule on the right or Live sessions for the next class.</p></div>:!playback.ready ? <p className="pbs-playback-loading" role="status">Restoring your saved place…</p> : active && <LessonPlayer key={`${active.id}:${active.mediaKey || ''}`} lesson={active} videoRef={video} trackViewing={Boolean(studentId)} onComplete={()=>{if(onCompletion&&!completed.has(active.id))void onCompletion(active,true).catch(e=>setError(messageFrom(e)));}}
               initialPosition={playback.positions[active.id]?.position || 0} onSnapshot={(position, duration, immediate) => playback.snapshot(active, position, duration, immediate)} />}
           </div>
-          {studentId && <p className="pbs-playback-save" role="status">{playback.status || 'Your place saves as you watch and when you pause.'}</p>}
-          {active && <div className="pbs-lesson-meta">
-            <div><h3>{active.title}</h3>{active.duration && <p className="pbs-muted">{active.duration}</p>}</div>
+          {active && <div className="pbs-classroom-meta-bar">
+            <div className="pbs-classroom-meta-info">
+              <h3>{active.title}</h3>
+              <div className="pbs-classroom-meta-sub">
+                {active.duration && <span>{active.duration}</span>}
+                {onCompletion && <span>{lessonDone ? 'Completed · 80% met' : 'Auto-completes at 80% watched'}</span>}
+              </div>
+            </div>
+            <div className="pbs-classroom-meta-actions">
+              {next && <Button quiet disabled={!playback.ready||next.locked} onClick={() => chooseLesson(next.id)}>Next lesson <ArrowRight size={15} /></Button>}
+              {onCompletion && <button type="button" className="pbs-text-button" onClick={() => setReport(current => !current)}>
+                <CircleHelp size={15} /> Report issue
+              </button>}
+            </div>
           </div>}
-          {active?.description && <p className="pbs-muted pbs-pre-wrap">{active.description}</p>}
-          <p className="pbs-player-shortcuts">Keyboard <kbd>F</kbd> fullscreen <kbd>I</kbd> focus mode <kbd>K</kbd> play / pause</p>
-          <FormError error={error} />
-          <div className="pbs-classroom-actions">
-            {onCompletion && <span className="pbs-completion-guidance">{lessonDone?'Completed · 80% viewing requirement met':'Completion is automatic after watching 80%. Skipping ahead does not count.'}</span>}
-            {next && <Button quiet disabled={!playback.ready||next.locked} onClick={() => chooseLesson(next.id)}>Next lesson <ArrowRight size={18} /></Button>}
-            {onCompletion && <button type="button" className="pbs-text-button" onClick={() => setReport(current => !current)}>
-              <CircleHelp size={17} /> Report playback issue
-            </button>}
+          {active && studentId && <ResourceLibrary compact courseId={course.id} lessonId={active.id} moduleId={activeModuleId} extraLinks={course.resources} />}
+          {active && !studentId && course.resources.length > 0 && <div className="pbs-compact-resources" aria-label="Course resources">
+            <span className="pbs-compact-resources-label"><File size={13} /> Resources</span>
+            <div className="pbs-compact-resources-list">
+              {course.resources.map(link => <span className="pbs-compact-resource-chip" key={link.id} title={link.title}>
+                <span className="pbs-compact-resource-name">{link.title}</span>
+                <a className="pbs-compact-download-btn" href={link.url} target="_blank" rel="noopener noreferrer"><ExternalIcon size={12} />Open</a>
+              </span>)}
+            </div>
+          </div>}
+          {active?.description && <p className="pbs-classroom-desc pbs-pre-wrap">{active.description}</p>}
+          <div className="pbs-classroom-status-line">
+            {studentId && <p className="pbs-playback-save" role="status">{playback.status || 'Your place saves as you watch and when you pause.'}</p>}
+            <p className="pbs-player-shortcuts">Keys: <kbd>F</kbd> fullscreen · <kbd>I</kbd> focus · <kbd>K</kbd> play/pause</p>
           </div>
+          <FormError error={error} />
           {report && active && <form className="pbs-live-form pbs-inset" onSubmit={async event => {
             event.preventDefault();
             const form = new FormData(event.currentTarget);
@@ -115,7 +121,6 @@ export function Classroom({ course, completed, onClose, onCompletion, onAssessme
             <Input label="Describe the playback issue" name="issue" maxLength={3000} required />
             <button type="submit" className="pbs-button pbs-button-primary">Send to PBS</button>
           </form>}
-          {active&&studentId&&<ResourceLibrary courseId={course.id} lessonId={active.id} moduleId={course.modules.find(m=>m.lessons.some(l=>l.id===active.id))?.id}/>}
           {sent && <p className="pbs-form-status" role="status">Playback report sent to PBS.</p>}
         </section>
         <aside className="pbs-classroom-outline" aria-label="Course modules">
@@ -133,12 +138,20 @@ export function Classroom({ course, completed, onClose, onCompletion, onAssessme
             return <details key={`${module.id}-${Boolean(term)}`} open={Boolean(term) || module.lessons.some(lesson => lesson.id === active?.id)}>
               <summary><span className="pbs-module-index">{module.unlocked===false?<LockKeyhole size={15}/>:String(index + 1).padStart(2, '0')}</span><strong>{module.title}</strong><ChevronDown size={16} /></summary>
               {module.unlocked===false&&<p className="pbs-module-lock-note">{module.reason}{module.releaseAt?` ${new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short'}).format(new Date(module.releaseAt))}`:''}</p>}
-              {matches.length ? matches.map(lesson => <button className="pbs-lesson-row" key={lesson.id} type="button"
-                aria-current={lesson.id === active?.id ? 'true' : undefined}
-                disabled={!playback.ready||lesson.locked} onClick={() => chooseLesson(lesson.id)}>
-                {lesson.locked?<LockKeyhole size={16}/>:completed.has(lesson.id) ? <Check size={16} /> : <Play size={16} />}
-                <span>{lesson.title}</span><small>{lesson.duration}</small>
-              </button>) : <p className="pbs-muted">No lessons in this module.</p>}
+              {matches.length ? matches.map(lesson => {
+                const lessonLockNote = lesson.locked ? `${lesson.lockReason || ''}${lesson.releaseAt ? ` ${new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(lesson.releaseAt))}` : ''}`.trim() : '';
+                const showLessonNote = Boolean(lesson.locked && lessonLockNote && (module.unlocked !== false || lesson.lockReason !== module.reason || lesson.releaseAt !== module.releaseAt));
+                return <div key={lesson.id}>
+                  <button className="pbs-lesson-row" type="button"
+                    title={lessonLockNote || undefined}
+                    aria-current={lesson.id === active?.id ? 'true' : undefined}
+                    disabled={!playback.ready||lesson.locked} onClick={() => chooseLesson(lesson.id)}>
+                    {lesson.locked?<LockKeyhole size={16}/>:completed.has(lesson.id) ? <Check size={16} /> : <Play size={16} />}
+                    <span>{lesson.title}</span><small>{lesson.duration}</small>
+                  </button>
+                  {showLessonNote && <p className="pbs-module-lock-note">{lessonLockNote}</p>}
+                </div>;
+              }) : <p className="pbs-muted">No lessons in this module.</p>}
             </details>;
           })}
           {course.assessmentAvailable && onAssessment && <div className="pbs-assessment-link">
