@@ -43,6 +43,7 @@ import { mountAcademyReset } from './academy-reset.js';
 import { mountCompanyLogos } from './company-logos.js';
 import { mountActivity } from './activity.js';
 import { mountStaff } from './staff.js';
+import { mountHelpdesk } from './helpdesk.js';
 import { mountShowcaseFeedback } from './showcase-feedback.js';
 import { mountPush, runPushCycle, type PushSender } from './push.js';
 import type { graph,sendMicrosoftMail } from './microsoft.js';
@@ -118,7 +119,8 @@ export async function createPortalApp(hosted = false, dependencies: {microsoftGr
   }));
   mountAuth(app, db, hosted);
   mountActivity(app, db);
-  mountStaff(app, db, hosted);
+  mountStaff(app, db, hosted, dependencies.defer);
+  mountHelpdesk(app, db, hosted, dependencies.defer);
   mountBranding(app, db, hosted);
   mountDocumentStamp(app, db);
   mountLiveClasses(app, db, hosted);

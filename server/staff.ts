@@ -2,6 +2,7 @@ import type { Express } from 'express';
 import { accountRoles, findAccount, type PortalRole, requireAccount, requireStaff } from './auth.js';
 import { type Database, type WritableDatabase, makeId, makeStudentId, now, transaction } from './database.js';
 import { audit } from './academy-data.js';
+import { publicBranding } from './branding.js';
 import { DEFAULT_ADMIN_ACCOUNTS } from './default-admins.js';
 import { badRequest, conflict, emailAddress, field, integer, limitAttempts, notFound, RequestError, route } from './http.js';
 import { httpsLink, phoneNumber } from './inputs.js';
@@ -13,6 +14,7 @@ import { manualMailSender } from './mail-senders.js';
 import { sendPortalMail } from './mail-transport.js';
 import { portalOrigin } from './microsoft.js';
 import { recordActivity, requestLocation } from './activity.js';
+import { notifyTicketLifecycle } from './helpdesk.js';
 import { videoPlayback } from './video.js';
 import type { StaffRole } from '../src/live/types.js';
 import type { QuizQuestion } from '../src/live/education-types.js';
@@ -24,6 +26,12 @@ interface AssignmentInput {
 
 const DEFAULT_ADMIN_SET = new Set(DEFAULT_ADMIN_ACCOUNTS.map((a) => a.email.toLowerCase()));
 const VALID_PORTAL_ROLES: PortalRole[] = ['admin', 'instructor', 'coordinator', 'student'];
+const ROLE_DISPLAY: Record<PortalRole, string> = {
+  admin: 'Full Administrator',
+  instructor: 'Instructor',
+  coordinator: 'Coordinator',
+  student: 'Student',
+};
 
 function parseRolesInput(input: unknown, fallbackRole?: unknown): PortalRole[] {
   const list: PortalRole[] = [];
@@ -37,6 +45,13 @@ function parseRolesInput(input: unknown, fallbackRole?: unknown): PortalRole[] {
     if (VALID_PORTAL_ROLES.includes(r)) list.push(r);
   }
   return list;
+}
+
+function whatsappPhoneDigits(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 10) return `91${digits}`;
+  return digits;
 }
 
 async function staffAssignmentsFor(db: Database, accountId: string) {
@@ -192,7 +207,17 @@ async function notifyAccount(db: Database, accountId: string, title: string, bod
     .run(makeId(), accountId, title.slice(0, 120), body.slice(0, 400), kind, page, now());
 }
 
-export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) {
+export function mountStaff(
+  app: Express,
+  db: WritableDatabase,
+  hosted: boolean,
+  defer?: (task: Promise<unknown>) => void
+) {
+  const schedule = (task: Promise<unknown>) => {
+    if (defer) defer(task);
+    else void task;
+  };
+
   /* =========================================================================
      1. ADMIN — MULTI-ROLE ADMINISTRATORS, INSTRUCTORS & COORDINATORS
         (One email can simultaneously hold Student, Instructor, Coordinator & Admin)
@@ -249,8 +274,9 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
     const batches = await db
       .prepare('SELECT id, course_id AS courseId, name, status FROM course_batches ORDER BY starts_at DESC, name')
       .all();
+    const mailReady = Boolean(await manualMailSender(db));
 
-    res.json({ admins, staff, courses, batches });
+    res.json({ admins, staff, courses, batches, mailReady });
   }));
 
   app.post('/api/admin/staff', route(async (req, res) => {
@@ -272,8 +298,6 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
     const assignments = needsAssignments ? await validateAssignments(db, req.body?.assignments || []) : [];
     const stamp = now();
 
-    // Check if an account with this email already exists (Student, Instructor, Coordinator, or Admin).
-    // If it exists, GRANT the requested role(s) on top of their existing role(s) — zero conflict error!
     const existingRow = await db.prepare('SELECT id FROM accounts WHERE email = ? COLLATE NOCASE').get(email);
     if (existingRow) {
       const existingId = String(existingRow.id);
@@ -457,6 +481,97 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
       await audit(tx, admin.id, 'Admin/staff password reset', staffId, existing.email);
     });
     res.json({ temporaryPassword: tempPass, email: existing.email });
+  }));
+
+  // Share Temporary Password & Access Update for Admin, Coordinator & Instructor (Email / WhatsApp / Copy)
+  app.post('/api/admin/staff/:id/share-credentials', route(async (req, res) => {
+    const admin = await requireAccount(db, req, 'admin');
+    const existing = await findAccount(db, req.params.id);
+    if (!existing || !existing.roles?.some((r) => r === 'admin' || r === 'instructor' || r === 'coordinator')) {
+      throw notFound('This administrator or staff member is unavailable.');
+    }
+
+    const staffId = existing.id;
+    const resetPassword = req.body?.resetPassword === true;
+    const sendEmail = req.body?.sendEmail === true;
+    const customNote = field(req.body?.customNote, 'update note', 1200, false);
+    const customMessage = field(req.body?.customMessage, 'message', 3500, false);
+    let tempPass = field(req.body?.temporaryPassword, 'temporary password', 120, false);
+
+    if (resetPassword) {
+      if (staffId === admin.id) {
+        throw conflict('You cannot generate a temporary password for your own signed-in account. Uncheck Generate new temporary password to share an access update.');
+      }
+      tempPass = temporaryPassword();
+      const hash = await hashPassword(tempPass);
+      await transaction(db, async (tx) => {
+        await tx.prepare('UPDATE accounts SET password_hash = ?, must_change = 1 WHERE id = ?').run(hash, staffId);
+        await tx.prepare('DELETE FROM sessions WHERE account_id = ?').run(staffId);
+        await audit(tx, admin.id, 'Generated & shared staff temporary password', staffId, existing.email);
+      });
+    }
+
+    const brand = await publicBranding(db);
+    const origin = portalOrigin(req);
+    const assignments = await staffAssignmentsFor(db, staffId);
+    const roleLabels = (existing.roles || ['admin']).map((r) => ROLE_DISPLAY[r] || r).join(', ');
+    const assignmentLines = assignments.length
+      ? assignments.map((a) => `• ${a.courseTitle}${a.batchName ? ` (${a.batchName})` : ' (All batches)'}`).join('\n')
+      : '';
+
+    const defaultMessage = [
+      `Hello ${existing.name},`,
+      '',
+      `Your ${brand.academyName} portal access is ready (${roleLabels}).`,
+      '',
+      `Portal Link: ${origin}`,
+      'Sign-in Tab: Admin (use Email & Password or Email OTP)',
+      `Sign-in Email: ${existing.email}`,
+      tempPass
+        ? `Temporary Password: ${tempPass}\n(You will be prompted to set your own private password on first login.)`
+        : 'Password: Use your existing PBS password or sign in directly via Email OTP.',
+      assignmentLines ? `\nAssigned Courses & Batches:\n${assignmentLines}` : '',
+      customNote ? `\nUpdate from Admin:\n${customNote}` : '',
+      '',
+      `Need help? Contact ${brand.supportEmail}`,
+    ].filter((line, idx, arr) => !(line === '' && arr[idx - 1] === '')).join('\n');
+
+    const finalMessage = customMessage || defaultMessage;
+    const digits = whatsappPhoneDigits(existing.phone || '');
+    const whatsappUrl = `https://wa.me/${digits}?text=${encodeURIComponent(finalMessage)}`;
+
+    let emailSent = false;
+    let emailError = '';
+    if (sendEmail) {
+      const senderId = await manualMailSender(db, admin.id);
+      if (!senderId) {
+        emailError = 'No company mailbox is connected yet in OneDrive & email.';
+      } else {
+        try {
+          const subject = tempPass
+            ? `Your ${brand.academyName} Portal Sign-In Credentials (${roleLabels})`
+            : `${brand.academyName} Portal Access Update (${roleLabels})`;
+          await sendPortalMail(db, senderId, existing.email, subject, finalMessage);
+          emailSent = true;
+          await audit(db, admin.id, 'Emailed staff credentials/update', staffId, `${existing.email} · ${roleLabels}`);
+        } catch (err) {
+          emailError = err instanceof Error ? err.message : 'Could not deliver credentials email.';
+        }
+      }
+    }
+
+    res.json({
+      name: existing.name,
+      email: existing.email,
+      phone: existing.phone || '',
+      roles: existing.roles || [],
+      roleLabels,
+      temporaryPassword: tempPass,
+      message: finalMessage,
+      whatsappUrl,
+      emailSent,
+      emailError,
+    });
   }));
 
   /* =========================================================================
@@ -805,7 +920,7 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
         .prepare(`INSERT INTO instructor_messages (id, course_id, student_id, instructor_id, sender_id, sender_role, subject, body, created_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(id, courseId, studentId, staff.id, staff.id, staff.staffRole === 'admin' ? 'admin' : 'instructor', subject, body, stamp);
-      await notifyAccount(tx, studentId, `Reply from Instructor (${staff.name})`, `${subject}: ${body.slice(0, 180)}`, 'message', 'messages');
+      await notifyAccount(tx, studentId, `Reply from Instructor (${staff.name})`, `${subject}: ${body.slice(0, 180)}`, 'message', 'tickets');
     });
     await recordActivity(db, {
       actorId: staff.id, actorName: staff.name, actorRole: staff.staffRole,
@@ -1044,7 +1159,6 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
           .run(studentId, name, email, phone, studentId, hash, stamp);
         await tx.prepare('INSERT OR IGNORE INTO student_admissions (account_id, approved_at) VALUES (?, \'\')').run(studentId);
       } else {
-        // Allow Admin/Instructor/Coordinator email to also hold the Student role simultaneously
         const existingFull = await findAccount(tx, studentId);
         const priorRoles = existingFull?.roles || [];
         for (const r of Array.from(new Set<PortalRole>([...priorRoles, 'student']))) {
@@ -1256,7 +1370,7 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
   }));
 
   /* =========================================================================
-     5. SUPPORT TICKETS (REVIT INSTALLATION, SOFTWARE, WEBSITE, OTHER)
+     5. SUPPORT TICKETS (WITH AUTOMATIC EMAIL ALERTS ON OPEN / REPLY / CLOSE)
      ========================================================================= */
   app.get('/api/student/tickets', route(async (req, res) => {
     const student = await requireAccount(db, req, 'student');
@@ -1289,6 +1403,7 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
       eventType: 'ticket_created', courseId, targetId: id,
       detail: `[${category}] ${subject}`, location: requestLocation(req),
     });
+    schedule(notifyTicketLifecycle(db, portalOrigin(req), 'created', id, student.name, 'student', description));
     res.status(201).json({ id });
   }));
 
@@ -1299,18 +1414,21 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
     const ticketId = String(ticket.id);
     const body = field(req.body?.body, 'reply', 2500);
     const stamp = now();
+    const reopened = ticket.status === 'resolved';
     await transaction(db, async (tx) => {
       await tx
         .prepare('INSERT INTO support_ticket_messages (id, ticket_id, sender_id, sender_role, body, created_at) VALUES (?, ?, ?, \'student\', ?, ?)')
         .run(makeId(), ticketId, student.id, body, stamp);
-      const nextStatus = ticket.status === 'resolved' ? 'open' : String(ticket.status);
+      const nextStatus = reopened ? 'open' : String(ticket.status);
       await tx.prepare('UPDATE support_tickets SET status = ?, updated_at = ? WHERE id = ?').run(nextStatus, stamp, ticketId);
     });
     await recordActivity(db, {
       actorId: student.id, actorName: student.name, actorRole: 'student',
       eventType: 'ticket_reply', courseId: String(ticket.course_id || ''), targetId: ticketId,
-      detail: 'Student replied on support ticket', location: requestLocation(req),
+      detail: reopened ? 'Student replied & reopened support ticket' : 'Student replied on support ticket',
+      location: requestLocation(req),
     });
+    schedule(notifyTicketLifecycle(db, portalOrigin(req), reopened ? 'status_changed' : 'student_reply', ticketId, student.name, 'student', body));
     res.status(201).json({ createdAt: stamp });
   }));
 
@@ -1348,6 +1466,7 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
       eventType: 'ticket_reply', courseId: String(ticket.course_id || ''), targetId: ticketId,
       detail: `Replied on ticket "${ticket.subject}"`, location: requestLocation(req),
     });
+    schedule(notifyTicketLifecycle(db, portalOrigin(req), 'staff_reply', ticketId, staff.name, staff.staffRole, body));
     res.status(201).json({ createdAt: stamp });
   }));
 
@@ -1373,6 +1492,7 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
       courseId: String(ticket.course_id || ''), targetId: ticketId,
       detail: `Marked ticket "${ticket.subject}" as ${status}`, location: requestLocation(req),
     });
+    schedule(notifyTicketLifecycle(db, portalOrigin(req), 'status_changed', ticketId, staff.name, staff.staffRole));
     res.json({ status, updatedAt: stamp });
   }));
 }
