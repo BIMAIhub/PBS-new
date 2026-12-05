@@ -55,6 +55,22 @@ function TemplateEditor({ templates, onSaved, onPreview }: { templates: MailTemp
   return <Panel title="Branded message templates"><form className="pbs-live-form" onSubmit={async event => { event.preventDefault(); setBusy(true); setError(''); try { await send(`/admin/mail/templates/${id}`, draft, 'PUT'); await onSaved(); setNotice('Template saved. Future messages use this version.'); } catch (e) { setError(messageFrom(e)); } finally { setBusy(false); } }}><FormError error={error} /><Field label="Message type"><select value={id} onChange={e => setId(e.target.value as MailTemplateId)}>{templates.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}</select></Field><Input label="Email subject" value={draft.subject} maxLength={160} required onChange={e => setDraft(current => ({ ...current, subject: e.target.value }))} /><Field label="Message body" note={`Available personalization: ${placeholders}`}><textarea rows={14} maxLength={16000} required value={draft.body} onChange={e => setDraft(current => ({ ...current, body: e.target.value }))} /></Field><p className="pbs-muted pbs-small">The website’s academy name and colors are applied automatically. Write plain text; PBS safely formats the HTML email. {draft.marketing ? 'This template includes marketing unsubscribe controls.' : 'This is an account or course service message.'}</p>{notice && <p className="pbs-form-status" role="status">{notice}</p>}<div className="pbs-actions"><button className="pbs-button pbs-button-primary" disabled={busy}><Save size={16} />{busy ? 'Saving…' : 'Save template'}</button><Button quiet onClick={() => void onPreview(draft)}><Eye size={16} />Preview email</Button></div></form></Panel>;
 }
 
+function LeadRecipientPicker({ leadIds, onChange }: { leadIds: string[]; onChange: (ids: string[]) => void }) {
+  const [filter, setFilter] = useState('');
+  const leads = useApiResource<{ leads: CourseLead[] }>('/admin/leads');
+  return <div className="pbs-mail-recipient-picker">
+    <Input label="Find leads by name, email or course" value={filter} onChange={e => setFilter(e.target.value)} />
+    <FormError error={leads.error} />
+    <p className="pbs-muted">{leadIds.length} selected · Existing opt-outs and non-consenting leads are excluded.</p>
+    {leads.data?.leads.filter(l => l.consent && !l.optedOut && `${l.name} ${l.email} ${l.courseTitle}`.toLowerCase().includes(filter.toLowerCase())).map(l => (
+      <label className="pbs-check" key={l.id}>
+        <input type="checkbox" checked={leadIds.includes(l.id)} onChange={e => onChange(e.target.checked ? [...leadIds, l.id] : leadIds.filter(id => id !== l.id))} />
+        {l.name} · {l.courseTitle}<small>{l.email}</small>
+      </label>
+    ))}
+  </div>;
+}
+
 function CampaignComposer({ templates, students, onClose, onSaved, onPreview, initialAudience, initialTemplateId = 'update', coordinatorMode = false }: { initialAudience?:'leads'; initialTemplateId?: MailTemplateId; templates: MailTemplate[]; students: StudentRecord[]; onClose: () => void; onSaved: () => Promise<void>; onPreview: (draft: MailTemplate & {message: string}) => Promise<void>; coordinatorMode?: boolean }) {
   const [draft, setDraft] = useState(() => templates.find(t => t.id === initialTemplateId) || templates.find(t => t.id === 'update') || templates[0]);
   const [mode, setMode] = useState(initialAudience||'students');
@@ -63,7 +79,6 @@ function CampaignComposer({ templates, students, onClose, onSaved, onPreview, in
   const [jobIntro, setJobIntro] = useState('');
   const [subjectTouched, setSubjectTouched] = useState(false);
   const [selected, setSelected] = useState<string[]>([]), [leadIds,setLeadIds]=useState<string[]>([]), [filter, setFilter] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
-  const leads=useApiResource<{leads:CourseLead[]}>(coordinatorMode ? '' : '/admin/leads');
   const eligible = students.filter(s => (!s.accountStatus || s.accountStatus === 'active') && s.enrollments.some(e => e.status === 'approved'));
   const isJob = draft.id === 'job_update';
   const effectiveMessage = isJob ? serializeJobUpdateMessage(jobs, jobIntro) : message;
@@ -86,7 +101,7 @@ function CampaignComposer({ templates, students, onClose, onSaved, onPreview, in
     } catch (e) { setError(messageFrom(e)); } finally { setBusy(false); }
   }}><FormError error={error} /><Input label="Campaign name (admin only)" name="title" maxLength={120} required placeholder={isJob ? 'e.g. Dec Week 1 — Revit MEP & BIM Jobs' : undefined} /><div className="pbs-form-grid"><Field label="Start with a template"><select value={draft.id} onChange={e => {const next=templates.find(t => t.id === e.target.value)!;setDraft(next);setSubjectTouched(false);if(!next.marketing&&['external','leads'].includes(mode))setMode('students');}}>{templates.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}</select></Field><Field label="Audience"><select value={mode} onChange={e => setMode(e.target.value)}><option value="students">All active enrolled students ({eligible.length})</option><option value="selected">Selected enrolled students</option><option value="alumni">Verified past / offline students</option>{!coordinatorMode && <option value="leads" disabled={!draft.marketing}>Opted-in brochure leads</option>}<option value="external" disabled={!draft.marketing}>External opted-in contacts</option></select></Field></div>
     {mode === 'selected' && <div className="pbs-mail-recipient-picker"><Input label="Find students" value={filter} onChange={e => setFilter(e.target.value)} /><p className="pbs-muted pbs-small">{selected.length} selected · Maximum 500 per campaign</p><div>{eligible.filter(s => `${s.name} ${s.email}`.toLowerCase().includes(filter.toLowerCase())).map(s => <label className="pbs-check" key={s.id}><input type="checkbox" checked={selected.includes(s.id)} onChange={e => setSelected(current => e.target.checked ? [...current, s.id] : current.filter(id => id !== s.id))} />{s.name} <small>{s.email}</small></label>)}</div></div>}
-    {!coordinatorMode && mode==='leads'&&<div className="pbs-mail-recipient-picker"><Input label="Find leads by name, email or course" value={filter} onChange={e=>setFilter(e.target.value)}/><FormError error={leads.error}/><p className="pbs-muted">{leadIds.length} selected · Existing opt-outs and non-consenting leads are excluded.</p>{leads.data?.leads.filter(l=>l.consent&&!l.optedOut&&`${l.name} ${l.email} ${l.courseTitle}`.toLowerCase().includes(filter.toLowerCase())).map(l=><label className="pbs-check" key={l.id}><input type="checkbox" checked={leadIds.includes(l.id)} onChange={e=>setLeadIds(ids=>e.target.checked?[...ids,l.id]:ids.filter(id=>id!==l.id))}/>{l.name} · {l.courseTitle}<small>{l.email}</small></label>)}</div>}
+    {!coordinatorMode && mode==='leads' && <LeadRecipientPicker leadIds={leadIds} onChange={setLeadIds} />}
     {mode === 'external' && <Field label="Email recipients" note="One email per line, optionally followed by a comma and name. Maximum 500. Only add people who agreed to receive these messages."><textarea name="external" rows={5} maxLength={15000} required placeholder="learner@example.com, Learner name" /></Field>}
     <Input label="Email subject" value={draft.subject} required maxLength={160} onChange={e => { setSubjectTouched(true); setDraft(current => ({ ...current, subject: e.target.value })); }} />
     {isJob ? (
