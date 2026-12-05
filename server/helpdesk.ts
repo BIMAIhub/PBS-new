@@ -16,9 +16,24 @@ const KEY_AI_MODEL = 'helpdesk_gemini_model';
 const KEY_AI_KNOWLEDGE = 'helpdesk_custom_knowledge';
 const KEY_PUSH_ALWAYS_ON_GLOBAL = 'push_always_on_global';
 
-const ALLOWED_MODELS = ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'] as const;
-const DEFAULT_MODEL = 'gemini-2.5-flash';
+const ALLOWED_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-4-hydrogen',
+  'gemini-3.8-flash',
+  'gemini-3.6-flash',
+  'gemini-4-neon',
+  'gemini-4-carbon',
+] as const;
+const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const encryptionReady = () => /^[a-f0-9]{64}$/i.test(process.env.PBS_INTEGRATION_KEY || '');
+
+function normalizeModel(raw: string | undefined): string {
+  const value = (raw || '').trim();
+  if (ALLOWED_MODELS.includes(value as (typeof ALLOWED_MODELS)[number])) {
+    return value;
+  }
+  return DEFAULT_MODEL;
+}
 
 function maskApiKey(key: string): string {
   const clean = key.trim();
@@ -57,9 +72,7 @@ async function resolveGeminiConfig(db: Database): Promise<{
   }
 
   const enabled = enabledRaw === '' ? Boolean(apiKey) : enabledRaw === '1';
-  const model = ALLOWED_MODELS.includes(modelRaw as (typeof ALLOWED_MODELS)[number])
-    ? modelRaw
-    : process.env.PBS_GEMINI_MODEL || DEFAULT_MODEL;
+  const model = normalizeModel(modelRaw || process.env.PBS_GEMINI_MODEL);
 
   return { apiKey, source, enabled, model, customKnowledge };
 }
@@ -378,7 +391,6 @@ export function mountHelpdesk(
         const nextUser = req.body.userAlwaysOn === true;
         await saveSetting(tx, `push_always_on_user:${account.id}`, nextUser ? '1' : '0');
         if (nextUser) {
-          // Ensure push preferences are enabled across all categories when Always-On is turned on
           const allCats = JSON.stringify({ live: true, learning: true, messages: true, fees: true, certificates: true, admin: true });
           await tx
             .prepare(`INSERT INTO push_preferences (account_id, enabled, previews, categories, updated_at) VALUES (?, 1, 1, ?, ?)
@@ -423,13 +435,14 @@ export function mountHelpdesk(
   app.put('/api/admin/helpdesk/ai-config', route(async (req, res) => {
     const admin = await requireAccount(db, req, 'admin');
     const rawKey = typeof req.body?.apiKey === 'string' ? req.body.apiKey.trim() : '';
-    const model = field(req.body?.model || DEFAULT_MODEL, 'Gemini model', 60);
-    if (!ALLOWED_MODELS.includes(model as (typeof ALLOWED_MODELS)[number])) {
+    const requestedModel = field(req.body?.model || DEFAULT_MODEL, 'Gemini model', 60);
+    if (!ALLOWED_MODELS.includes(requestedModel as (typeof ALLOWED_MODELS)[number])) {
       throw badRequest('Choose a supported Gemini model.');
     }
     const enabled = req.body?.enabled !== false;
     const customKnowledge = field(req.body?.customKnowledge, 'custom PBS helpdesk notes', 4000, false);
 
+    let verifiedModel = requestedModel;
     let sealedKeyToSave: string | undefined;
     if (rawKey) {
       if (rawKey.length < 20 || rawKey.length > 200) {
@@ -438,17 +451,30 @@ export function mountHelpdesk(
       if (!encryptionReady()) {
         throw conflict('Configure PBS_INTEGRATION_KEY on the server before storing an encrypted Gemini API key.');
       }
-      // Verify the Gemini API key live before saving
-      try {
-        const client = new GoogleGenAI({ apiKey: rawKey });
-        await client.models.generateContent({
-          model,
-          contents: 'Reply with OK.',
-          config: { maxOutputTokens: 8 },
-        });
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Gemini rejected this API key.';
-        throw badRequest(`Could not verify Gemini API key: ${msg.slice(0, 180)}`);
+      // Verify the Gemini API key live; if the chosen model isn't enabled on this key tier, fall back to gemini-3.5-flash-lite
+      const client = new GoogleGenAI({ apiKey: rawKey });
+      const candidates = Array.from(new Set([requestedModel, DEFAULT_MODEL, 'gemini-4-hydrogen']));
+      let verified = false;
+      let lastErr = 'Gemini rejected this API key.';
+      for (const candidate of candidates) {
+        try {
+          await client.models.generateContent({
+            model: candidate,
+            contents: 'Reply with OK.',
+            config: { maxOutputTokens: 8 },
+          });
+          verifiedModel = candidate;
+          verified = true;
+          break;
+        } catch (err) {
+          lastErr = err instanceof Error ? err.message : 'Gemini rejected this API key.';
+          if (!/404|not found|no longer available|not supported/i.test(lastErr)) {
+            break;
+          }
+        }
+      }
+      if (!verified) {
+        throw badRequest(`Could not verify Gemini API key: ${lastErr.slice(0, 220)}`);
       }
       sealedKeyToSave = seal(rawKey);
     }
@@ -458,9 +484,9 @@ export function mountHelpdesk(
         await saveSetting(tx, KEY_GEMINI_SEALED, sealedKeyToSave);
       }
       await saveSetting(tx, KEY_AI_ENABLED, enabled ? '1' : '0');
-      await saveSetting(tx, KEY_AI_MODEL, model);
+      await saveSetting(tx, KEY_AI_MODEL, verifiedModel);
       await saveSetting(tx, KEY_AI_KNOWLEDGE, customKnowledge);
-      await audit(tx, admin.id, 'Updated PBS AI Helpdesk settings', '', `Model: ${model} · ${enabled ? 'Enabled' : 'Paused'}${rawKey ? ' · API key verified & saved' : ''}`);
+      await audit(tx, admin.id, 'Updated PBS AI Helpdesk settings', '', `Model: ${verifiedModel} · ${enabled ? 'Enabled' : 'Paused'}${rawKey ? ' · API key verified & saved' : ''}`);
     });
 
     const latest = await resolveGeminiConfig(db);
@@ -507,7 +533,6 @@ export function mountHelpdesk(
 
     const cfg = await resolveGeminiConfig(db);
 
-    // Helper to create an escalated support ticket + email Coordinators & Student
     const createEscalatedTicket = async (
       category: 'revit_install' | 'software' | 'website' | 'other',
       subject: string,
@@ -547,7 +572,6 @@ export function mountHelpdesk(
       };
     };
 
-    // If Admin hasn't configured Gemini yet, smoothly escalate to a PBS Coordinator ticket!
     if (!cfg.apiKey || !cfg.enabled) {
       const ticket = await createEscalatedTicket('other', message.slice(0, 120), message);
       res.json({
@@ -568,20 +592,28 @@ export function mountHelpdesk(
       ? `Recent conversation:\n${transcript}\n\nLatest Student message:\n${message}`
       : `Student message:\n${message}`;
 
-    let parsed: ParsedAiHelpdesk;
-    try {
-      const client = new GoogleGenAI({ apiKey: cfg.apiKey });
-      const response = await client.models.generateContent({
-        model: cfg.model,
-        contents: prompt,
-        config: {
-          systemInstruction: buildHelpdeskSystemPrompt(cfg.customKnowledge),
-          responseMimeType: 'application/json',
-          temperature: 0.3,
-        },
-      });
-      parsed = parseHelpdeskResponse(response.text || '', message);
-    } catch {
+    let parsed: ParsedAiHelpdesk | null = null;
+    const client = new GoogleGenAI({ apiKey: cfg.apiKey });
+    const tryModels = Array.from(new Set([cfg.model, DEFAULT_MODEL]));
+    for (const modelName of tryModels) {
+      try {
+        const response = await client.models.generateContent({
+          model: modelName,
+          contents: prompt,
+          config: {
+            systemInstruction: buildHelpdeskSystemPrompt(cfg.customKnowledge),
+            responseMimeType: 'application/json',
+            temperature: 0.3,
+          },
+        });
+        parsed = parseHelpdeskResponse(response.text || '', message);
+        break;
+      } catch {
+        // Try fallback model
+      }
+    }
+
+    if (!parsed) {
       const ticket = await createEscalatedTicket('other', message.slice(0, 120), message);
       res.json({
         reply: `I couldn't reach our AI assistant right now, so I created support ticket **${ticket.ref}** and notified the coordination team by email.\n\nOur PBS Coordinator will connect with you soon.`,

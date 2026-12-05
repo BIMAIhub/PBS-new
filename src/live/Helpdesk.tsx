@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  BellRing, Bot, CheckCircle2, LifeBuoy, Mail, MessageSquare, RefreshCw, Send,
+  BellRing, Bot, CheckCircle2, LifeBuoy, Mail, MessageSquare, Send,
   ShieldCheck, Sparkles, Trash2
 } from 'lucide-react';
 import { PortalDialog } from '../components/student-dashboard/PortalUI';
 import { api, messageFrom, send } from './api';
 import { StudentInstructorQA, StudentTickets } from './StudentExtras';
-import { Button, Field, FormError, Input, Panel, PasswordInput, Status, useApiResource } from './ui';
+import { Button, Field, FormError, Panel, PasswordInput, Status, useApiResource } from './ui';
 import './helpdesk.css';
 
 /* ============================================================================
@@ -171,6 +171,15 @@ interface AdminAiConfig {
   allowedModels: string[];
 }
 
+const MODEL_LABELS: Record<string, string> = {
+  'gemini-3.5-flash-lite': 'Gemini 3.5 Flash-Lite (Recommended · Free Tier & Fast)',
+  'gemini-4-hydrogen': 'Gemini 4 Hydrogen (Free Tier · High Intelligence)',
+  'gemini-3.8-flash': 'Gemini 3.8 Flash',
+  'gemini-3.6-flash': 'Gemini 3.6 Flash (Free Tier)',
+  'gemini-4-neon': 'Gemini 4 Neon (Paid Tier · Frontier Fast)',
+  'gemini-4-carbon': 'Gemini 4 Carbon (Paid Tier · Strongest Reasoning)',
+};
+
 export function AdminHelpdeskAiSettings() {
   const { data, error, refresh } = useApiResource<AdminAiConfig>('/admin/helpdesk/ai-config');
   const [apiKey, setApiKey] = useState('');
@@ -181,7 +190,10 @@ export function AdminHelpdeskAiSettings() {
   const [opError, setOpError] = useState('');
   const [notice, setNotice] = useState('');
 
-  const effectiveModel = model || data?.model || 'gemini-2.5-flash';
+  const allowedList = data?.allowedModels?.length
+    ? data.allowedModels
+    : ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-4-neon', 'gemini-4-carbon'];
+  const effectiveModel = model || data?.model || 'gemini-3.5-flash-lite';
   const effectiveEnabled = enabled !== null ? enabled : (data?.enabled ?? true);
   const effectiveKnowledge = customKnowledge !== null ? customKnowledge : (data?.customKnowledge ?? '');
 
@@ -189,15 +201,16 @@ export function AdminHelpdeskAiSettings() {
     e.preventDefault();
     setBusy(true); setOpError(''); setNotice('');
     try {
-      await send('/admin/helpdesk/ai-config', {
+      const saved = await send<{ model: string }>('/admin/helpdesk/ai-config', {
         apiKey: apiKey.trim(),
         model: effectiveModel,
         enabled: effectiveEnabled,
         customKnowledge: effectiveKnowledge,
       }, 'PUT');
       setApiKey('');
+      setModel(saved.model || effectiveModel);
       setNotice(apiKey.trim()
-        ? 'Gemini API key verified, encrypted & saved! Student PBS AI Helpdesk is now live.'
+        ? `Gemini API key verified on ${saved.model || effectiveModel}, encrypted & saved! Student PBS AI Helpdesk is now live.`
         : 'PBS AI Helpdesk settings updated.');
       await refresh();
     } catch (err) {
@@ -276,9 +289,9 @@ export function AdminHelpdeskAiSettings() {
             />
             <Field label="Gemini Model">
               <select value={effectiveModel} onChange={(e) => setModel(e.target.value)}>
-                {(data.allowedModels || ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash']).map((m) => (
+                {allowedList.map((m) => (
                   <option key={m} value={m}>
-                    {m === 'gemini-2.5-flash' ? 'gemini-2.5-flash (Fast & Recommended)' : m}
+                    {MODEL_LABELS[m] || m}
                   </option>
                 ))}
               </select>
