@@ -1,22 +1,39 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Express, Request, Response } from 'express';
-import type { Account, Role } from '../src/live/types.js';
+import type { Account, Role, StaffRole } from '../src/live/types.js';
 import { type Database, type WritableDatabase, transaction } from './database.js';
 import { RequestError, badRequest, field, limitAttempts, route } from './http.js';
 import { hashPassword, validPassword, verifyPassword } from './passwords.js';
+import { logUserActivity } from './activity-analytics.js';
 
-type AccountRow = Omit<Account, 'mustChangePassword'> & { mustChangePassword: number; passwordHash: string };
+export type AccountRow = Omit<Account, 'mustChangePassword'> & {
+  mustChangePassword: number;
+  passwordHash: string;
+  staffRole?: StaffRole | '';
+};
+
 export const accountFields = `id, role, name, email, phone, roll_number AS rollNumber,
   created_at AS createdAt, must_change AS mustChangePassword, password_hash AS passwordHash,
   COALESCE((SELECT status FROM account_controls WHERE account_id = accounts.id), 'active') AS accountStatus,
-  COALESCE((SELECT reason FROM account_controls WHERE account_id = accounts.id), '') AS accountReason`;
+  COALESCE((SELECT reason FROM account_controls WHERE account_id = accounts.id), '') AS accountReason,
+  COALESCE((SELECT staff_role FROM staff_roles WHERE account_id = accounts.id), CASE WHEN accounts.role = 'admin' THEN 'admin' ELSE '' END) AS staffRole`;
 const cookieName = 'pbs_session';
 const hour = 60 * 60 * 1000;
 const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
 
+export function effectiveStaffRole(row: { role: Role; staffRole?: StaffRole | '' }): StaffRole | undefined {
+  if (row.role !== 'admin') return undefined;
+  return (row.staffRole === 'instructor' || row.staffRole === 'coordinator') ? row.staffRole : 'admin';
+}
+
 export function publicAccount(row: AccountRow): Account {
-  const { passwordHash: _passwordHash, ...account } = row;
-  return { ...account, mustChangePassword: Boolean(row.mustChangePassword) };
+  const { passwordHash: _passwordHash, staffRole: _rawStaffRole, ...account } = row;
+  const staffRole = effectiveStaffRole(row);
+  return {
+    ...account,
+    ...(staffRole ? { staffRole } : {}),
+    mustChangePassword: Boolean(row.mustChangePassword),
+  };
 }
 
 export async function findAccount(db: Database, id: string) {
@@ -55,11 +72,49 @@ export async function sessionAccount(db: Database, req: Request) {
 export async function requireAccount(db: Database, req: Request, role?: Role, allowPasswordChange = false) {
   const account = await sessionAccount(db, req);
   if (!account) throw new RequestError(401, 'Sign in to continue.');
-  if (role && account.role !== role) throw new RequestError(403, 'This action requires a different account role.');
+  if (role === 'student' && account.role !== 'student') {
+    throw new RequestError(403, 'This action requires a student account.');
+  }
+  if (role === 'admin' && (account.role !== 'admin' || effectiveStaffRole(account) !== 'admin')) {
+    throw new RequestError(403, 'This action requires a PBS administrator account.');
+  }
   if (account.mustChangePassword && !allowPasswordChange) {
     throw new RequestError(403, 'Set a new password to continue.');
   }
   return account;
+}
+
+export async function requireStaff(db: Database, req: Request, allowed: StaffRole[], allowPasswordChange = false) {
+  const account = await sessionAccount(db, req);
+  if (!account) throw new RequestError(401, 'Sign in to continue.');
+  const staffRole = effectiveStaffRole(account);
+  if (account.role !== 'admin' || !staffRole || !allowed.includes(staffRole)) {
+    throw new RequestError(403, 'This action requires a different staff role.');
+  }
+  if (account.mustChangePassword && !allowPasswordChange) {
+    throw new RequestError(403, 'Set a new password to continue.');
+  }
+  return { ...account, staffRole };
+}
+
+export async function staffCourseIds(db: Database, account: { id: string; role: Role; staffRole?: StaffRole | '' }): Promise<string[] | null> {
+  if (effectiveStaffRole(account) === 'admin') return null;
+  const rows = await db.prepare('SELECT DISTINCT course_id FROM staff_assignments WHERE account_id = ?').all(account.id);
+  return rows.map((row) => String(row.course_id));
+}
+
+export async function staffBatchIds(db: Database, account: { id: string; role: Role; staffRole?: StaffRole | '' }, courseId: string): Promise<string[] | null> {
+  if (effectiveStaffRole(account) === 'admin') return null;
+  const rows = await db.prepare('SELECT batch_id FROM staff_assignments WHERE account_id = ? AND course_id = ?').all(account.id, courseId);
+  if (!rows.length) return [];
+  if (rows.some((r) => !String(r.batch_id || ''))) return null;
+  return rows.map((r) => String(r.batch_id));
+}
+
+export async function requireStaffCourseAccess(db: Database, account: { id: string; role: Role; staffRole?: StaffRole | '' }, courseId: string) {
+  if (effectiveStaffRole(account) === 'admin') return;
+  const ok = await db.prepare('SELECT 1 FROM staff_assignments WHERE account_id = ? AND course_id = ?').get(account.id, courseId);
+  if (!ok) throw new RequestError(403, 'This course is not assigned to your account.');
 }
 
 export async function startSession(db: Database, req: Request, res: Response, accountId: string, remember: boolean) {
@@ -104,6 +159,7 @@ export function mountAuth(app: Express, db: WritableDatabase, hosted: boolean) {
       await startSession(tx, req, res, latest.id, req.body.remember === true);
       return publicAccount(latest);
     });
+    await logUserActivity(db, req, signedIn, 'auth', 'Signed in', '', '', `Password login (${signedIn.staffRole || signedIn.role})`);
     res.json({ account: signedIn });
   }));
 
