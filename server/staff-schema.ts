@@ -6,6 +6,14 @@ CREATE TABLE IF NOT EXISTS staff_roles (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS account_roles (
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK(role IN ('student','instructor','coordinator','admin')),
+  assigned_by TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  PRIMARY KEY(account_id, role)
+);
+CREATE INDEX IF NOT EXISTS account_roles_role ON account_roles(role, account_id);
 CREATE TABLE IF NOT EXISTS staff_assignments (
   id TEXT PRIMARY KEY,
   account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,

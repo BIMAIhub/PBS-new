@@ -1,5 +1,5 @@
 import type { Express } from 'express';
-import { requireAccount, requireStaff } from './auth.js';
+import { accountRoles, findAccount, type PortalRole, requireAccount, requireStaff } from './auth.js';
 import { type Database, type WritableDatabase, makeId, makeStudentId, now, transaction } from './database.js';
 import { audit } from './academy-data.js';
 import { DEFAULT_ADMIN_ACCOUNTS } from './default-admins.js';
@@ -23,6 +23,21 @@ interface AssignmentInput {
 }
 
 const DEFAULT_ADMIN_SET = new Set(DEFAULT_ADMIN_ACCOUNTS.map((a) => a.email.toLowerCase()));
+const VALID_PORTAL_ROLES: PortalRole[] = ['admin', 'instructor', 'coordinator', 'student'];
+
+function parseRolesInput(input: unknown, fallbackRole?: unknown): PortalRole[] {
+  const list: PortalRole[] = [];
+  if (Array.isArray(input) && input.length) {
+    for (const item of input) {
+      const r = String(item || '').trim() as PortalRole;
+      if (VALID_PORTAL_ROLES.includes(r) && !list.includes(r)) list.push(r);
+    }
+  } else if (fallbackRole) {
+    const r = String(fallbackRole).trim() as PortalRole;
+    if (VALID_PORTAL_ROLES.includes(r)) list.push(r);
+  }
+  return list;
+}
 
 async function staffAssignmentsFor(db: Database, accountId: string) {
   return (await db
@@ -52,7 +67,7 @@ async function assignedBatchFilterForCourse(db: Database, accountId: string, sta
   if (staffRole === 'admin') return null;
   const rows = await db.prepare('SELECT batch_id FROM staff_assignments WHERE account_id = ? AND course_id = ?').all(accountId, courseId);
   if (!rows.length) return new Set();
-  if (rows.some((r) => !r.batch_id)) return null; // all batches of this course
+  if (rows.some((r) => !r.batch_id)) return null;
   return new Set(rows.map((r) => String(r.batch_id)));
 }
 
@@ -179,42 +194,56 @@ async function notifyAccount(db: Database, accountId: string, title: string, bod
 
 export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) {
   /* =========================================================================
-     1. ADMIN — ADMINISTRATORS, INSTRUCTORS & COORDINATORS MANAGEMENT
+     1. ADMIN — MULTI-ROLE ADMINISTRATORS, INSTRUCTORS & COORDINATORS
+        (One email can simultaneously hold Student, Instructor, Coordinator & Admin)
      ========================================================================= */
   app.get('/api/admin/staff', route(async (req, res) => {
     const currentAdmin = await requireAccount(db, req, 'admin');
 
-    const adminRows = await db
-      .prepare(`SELECT a.id, a.name, a.email, a.phone, a.created_at AS createdAt,
+    const candidateRows = await db
+      .prepare(`SELECT a.id, a.role, a.name, a.email, a.phone, a.created_at AS createdAt,
+        COALESCE((SELECT sr.staff_role FROM staff_roles sr WHERE sr.account_id = a.id), CASE WHEN a.role = 'admin' THEN 'admin' ELSE NULL END) AS staffRole,
         COALESCE((SELECT status FROM account_controls ac WHERE ac.account_id = a.id), 'active') AS accountStatus
         FROM accounts a
-        WHERE a.role = 'admin' AND NOT EXISTS (SELECT 1 FROM staff_roles sr WHERE sr.account_id = a.id)
+        WHERE a.role = 'admin'
+           OR EXISTS (SELECT 1 FROM staff_roles sr WHERE sr.account_id = a.id)
+           OR EXISTS (SELECT 1 FROM account_roles ar WHERE ar.account_id = a.id AND ar.role IN ('admin', 'instructor', 'coordinator'))
         ORDER BY a.created_at ASC`)
       .all();
 
-    const admins = adminRows.map((row) => ({
-      ...row,
-      staffRole: 'admin' as const,
-      isDefault: DEFAULT_ADMIN_SET.has(String(row.email).toLowerCase()),
-      isSelf: String(row.id) === currentAdmin.id,
-      assignments: [],
-    }));
+    const admins: Record<string, unknown>[] = [];
+    const staff: Record<string, unknown>[] = [];
 
-    const staffRows = await db
-      .prepare(`SELECT a.id, a.name, a.email, a.phone, a.created_at AS createdAt,
-        sr.staff_role AS staffRole,
-        COALESCE((SELECT status FROM account_controls ac WHERE ac.account_id = a.id), 'active') AS accountStatus
-        FROM accounts a
-        JOIN staff_roles sr ON sr.account_id = a.id
-        ORDER BY sr.staff_role, a.name`)
-      .all();
-
-    const staff = await Promise.all(
-      staffRows.map(async (row) => ({
-        ...row,
-        assignments: await staffAssignmentsFor(db, String(row.id)),
-      }))
-    );
+    for (const row of candidateRows) {
+      const id = String(row.id);
+      const roles = await accountRoles(db, {
+        id,
+        role: row.role === 'student' ? 'student' : 'admin',
+        staffRole: (row.staffRole as StaffRole | null) || null,
+      });
+      const assignments = await staffAssignmentsFor(db, id);
+      const base = {
+        id,
+        name: String(row.name),
+        email: String(row.email),
+        phone: String(row.phone || ''),
+        createdAt: String(row.createdAt),
+        accountStatus: String(row.accountStatus || 'active'),
+        roles,
+        assignments,
+        isDefault: DEFAULT_ADMIN_SET.has(String(row.email).toLowerCase()),
+        isSelf: id === currentAdmin.id,
+      };
+      if (roles.includes('admin')) {
+        admins.push({ ...base, staffRole: 'admin' });
+      }
+      if (roles.includes('instructor') || roles.includes('coordinator')) {
+        staff.push({
+          ...base,
+          staffRole: roles.includes('instructor') ? 'instructor' : 'coordinator',
+        });
+      }
+    }
 
     const courses = await db.prepare('SELECT id, title, category FROM courses ORDER BY created_at DESC').all();
     const batches = await db
@@ -229,36 +258,97 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
     const name = field(req.body?.name, 'full name', 120);
     const email = emailAddress(req.body?.email);
     const phone = phoneNumber(req.body?.phone);
-    const staffRole = field(req.body?.staffRole, 'role', 20);
-    if (staffRole !== 'admin' && staffRole !== 'instructor' && staffRole !== 'coordinator') {
-      throw badRequest('Choose Administrator, Instructor, or Coordinator.');
+    const requestedRoles = parseRolesInput(req.body?.roles, req.body?.staffRole);
+    const staffRolesOnly = requestedRoles.filter((r): r is StaffRole => r === 'admin' || r === 'instructor' || r === 'coordinator');
+    if (!staffRolesOnly.length) {
+      throw badRequest('Select at least one role: Administrator, Instructor, or Coordinator.');
     }
-    const assignments = staffRole === 'admin' ? [] : await validateAssignments(db, req.body?.assignments || []);
-    const existing = await db.prepare('SELECT id FROM accounts WHERE email = ? COLLATE NOCASE').get(email);
-    if (existing) throw conflict('An account with this email already exists.');
+    const primaryRole: StaffRole = staffRolesOnly.includes('admin')
+      ? 'admin'
+      : staffRolesOnly.includes('instructor')
+      ? 'instructor'
+      : 'coordinator';
+    const needsAssignments = requestedRoles.includes('instructor') || requestedRoles.includes('coordinator');
+    const assignments = needsAssignments ? await validateAssignments(db, req.body?.assignments || []) : [];
+    const stamp = now();
 
-    const prefix = staffRole === 'admin' ? 'ADM' : staffRole === 'instructor' ? 'INS' : 'CRD';
+    // Check if an account with this email already exists (Student, Instructor, Coordinator, or Admin).
+    // If it exists, GRANT the requested role(s) on top of their existing role(s) — zero conflict error!
+    const existingRow = await db.prepare('SELECT id FROM accounts WHERE email = ? COLLATE NOCASE').get(email);
+    if (existingRow) {
+      const existingId = String(existingRow.id);
+      const existingAccount = await findAccount(db, existingId);
+      const priorRoles = existingAccount?.roles || [];
+      const mergedRoles = Array.from(new Set<PortalRole>([...priorRoles, ...requestedRoles]));
+
+      await transaction(db, async (tx) => {
+        for (const r of mergedRoles) {
+          await tx
+            .prepare('INSERT OR IGNORE INTO account_roles (account_id, role, assigned_by, created_at) VALUES (?, ?, ?, ?)')
+            .run(existingId, r, admin.id, stamp);
+        }
+        if (mergedRoles.includes('instructor') || mergedRoles.includes('coordinator')) {
+          const sr = mergedRoles.includes('instructor') ? 'instructor' : 'coordinator';
+          if (!mergedRoles.includes('admin')) {
+            await tx
+              .prepare(`INSERT INTO staff_roles (account_id, staff_role, assigned_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(account_id) DO UPDATE SET staff_role = excluded.staff_role, updated_at = excluded.updated_at`)
+              .run(existingId, sr, admin.id, stamp, stamp);
+          }
+          for (const item of assignments) {
+            await tx
+              .prepare('INSERT OR IGNORE INTO staff_assignments (id, account_id, course_id, batch_id, assigned_at) VALUES (?, ?, ?, ?, ?)')
+              .run(makeId(), existingId, item.courseId, item.batchId, stamp);
+          }
+        }
+        if (phone && !existingAccount?.phone) {
+          await tx.prepare('UPDATE accounts SET phone = ? WHERE id = ?').run(phone, existingId);
+        }
+        await audit(tx, admin.id, `Added role(s) to existing account`, existingId, `${existingAccount?.name || name} (${email}) · Roles: ${mergedRoles.join(', ')}`);
+      });
+
+      res.status(200).json({
+        addedToExisting: true,
+        staff: {
+          id: existingId,
+          name: existingAccount?.name || name,
+          email,
+          phone: existingAccount?.phone || phone,
+          staffRole: primaryRole,
+          roles: mergedRoles,
+          accountStatus: existingAccount?.accountStatus || 'active',
+          assignments: await staffAssignmentsFor(db, existingId),
+        },
+      });
+      return;
+    }
+
+    const prefix = primaryRole === 'admin' ? 'ADM' : primaryRole === 'instructor' ? 'INS' : 'CRD';
     const id = `PBS-${prefix}-${makeId().replaceAll('-', '').slice(0, 8).toUpperCase()}`;
     const tempPass = temporaryPassword();
     const hash = await hashPassword(tempPass);
-    const stamp = now();
 
     await transaction(db, async (tx) => {
       await tx
         .prepare(`INSERT INTO accounts (id, role, name, email, phone, roll_number, password_hash, must_change, created_at)
           VALUES (?, 'admin', ?, ?, ?, ?, ?, 1, ?)`)
         .run(id, name, email, phone, id, hash, stamp);
-      if (staffRole !== 'admin') {
+      for (const r of requestedRoles) {
+        await tx
+          .prepare('INSERT OR IGNORE INTO account_roles (account_id, role, assigned_by, created_at) VALUES (?, ?, ?, ?)')
+          .run(id, r, admin.id, stamp);
+      }
+      if (!requestedRoles.includes('admin')) {
         await tx
           .prepare('INSERT INTO staff_roles (account_id, staff_role, assigned_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
-          .run(id, staffRole, admin.id, stamp, stamp);
-        for (const item of assignments) {
-          await tx
-            .prepare('INSERT OR IGNORE INTO staff_assignments (id, account_id, course_id, batch_id, assigned_at) VALUES (?, ?, ?, ?, ?)')
-            .run(makeId(), id, item.courseId, item.batchId, stamp);
-        }
+          .run(id, primaryRole, admin.id, stamp, stamp);
       }
-      await audit(tx, admin.id, staffRole === 'admin' ? 'Granted full admin access' : `Added ${staffRole}`, id, `${name} (${email})${staffRole === 'admin' ? '' : ` · ${assignments.length} assignments`}`);
+      for (const item of assignments) {
+        await tx
+          .prepare('INSERT OR IGNORE INTO staff_assignments (id, account_id, course_id, batch_id, assigned_at) VALUES (?, ?, ?, ?, ?)')
+          .run(makeId(), id, item.courseId, item.batchId, stamp);
+      }
+      await audit(tx, admin.id, `Added account (${requestedRoles.join(', ')})`, id, `${name} (${email})${assignments.length ? ` · ${assignments.length} assignments` : ''}`);
     });
 
     res.status(201).json({
@@ -267,9 +357,10 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
         name,
         email,
         phone,
-        staffRole,
+        staffRole: primaryRole,
+        roles: requestedRoles,
         accountStatus: 'active',
-        assignments: staffRole === 'admin' ? [] : await staffAssignmentsFor(db, id),
+        assignments: await staffAssignmentsFor(db, id),
       },
       temporaryPassword: tempPass,
     });
@@ -277,80 +368,93 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
 
   app.patch('/api/admin/staff/:id', route(async (req, res) => {
     const admin = await requireAccount(db, req, 'admin');
-    const existing = await db
-      .prepare(`SELECT a.id, a.email, a.role,
-        COALESCE((SELECT sr.staff_role FROM staff_roles sr WHERE sr.account_id = a.id), 'admin') AS staffRole
-        FROM accounts a WHERE a.id = ? AND a.role = 'admin'`)
-      .get(req.params.id);
+    const existing = await findAccount(db, req.params.id);
     if (!existing) throw notFound('This administrator or staff member is unavailable.');
 
-    const staffId = String(existing.id);
+    const staffId = existing.id;
     const name = field(req.body?.name, 'full name', 120);
     const phone = phoneNumber(req.body?.phone);
-    const staffRole = field(req.body?.staffRole || existing.staffRole, 'role', 20);
-    if (staffRole !== 'admin' && staffRole !== 'instructor' && staffRole !== 'coordinator') {
-      throw badRequest('Choose Administrator, Instructor, or Coordinator.');
+    const nextRoles = parseRolesInput(req.body?.roles, req.body?.staffRole);
+    if (!nextRoles.length) {
+      throw badRequest('Keep at least one role assigned to this account.');
     }
     const active = req.body?.active !== false;
-    if (staffId === admin.id && (!active || staffRole !== 'admin')) {
-      throw conflict('You cannot deactivate or downgrade your own signed-in administrator account.');
+    if (staffId === admin.id && (!active || !nextRoles.includes('admin'))) {
+      throw conflict('You cannot deactivate or remove Full Administrator access from your own signed-in account.');
     }
-    const assignments = staffRole === 'admin' ? [] : await validateAssignments(db, req.body?.assignments || []);
+    const needsAssignments = nextRoles.includes('instructor') || nextRoles.includes('coordinator');
+    const assignments = needsAssignments ? await validateAssignments(db, req.body?.assignments || []) : [];
     const stamp = now();
 
     await transaction(db, async (tx) => {
-      if (String(existing.staffRole) === 'admin' && (!active || staffRole !== 'admin')) {
+      const wasAdmin = Boolean(existing.roles?.includes('admin'));
+      if (wasAdmin && (!active || !nextRoles.includes('admin'))) {
         const otherActive = await tx
           .prepare(`SELECT COUNT(*) AS n FROM accounts a
-            WHERE a.role = 'admin' AND a.id <> ?
-              AND NOT EXISTS (SELECT 1 FROM staff_roles sr WHERE sr.account_id = a.id)
+            WHERE a.id <> ?
+              AND (
+                (a.role = 'admin' AND NOT EXISTS (SELECT 1 FROM staff_roles sr WHERE sr.account_id = a.id) AND NOT EXISTS (SELECT 1 FROM account_roles ar WHERE ar.account_id = a.id))
+                OR EXISTS (SELECT 1 FROM account_roles ar WHERE ar.account_id = a.id AND ar.role = 'admin')
+              )
               AND COALESCE((SELECT status FROM account_controls ac WHERE ac.account_id = a.id), 'active') = 'active'`)
           .get(staffId);
         if (Number(otherActive?.n || 0) < 1) {
           throw conflict('Keep at least one active full Administrator account.');
         }
       }
+
       await tx.prepare('UPDATE accounts SET name = ?, phone = ? WHERE id = ?').run(name, phone, staffId);
-      if (staffRole === 'admin') {
+      await tx.prepare('DELETE FROM account_roles WHERE account_id = ?').run(staffId);
+      for (const r of nextRoles) {
+        await tx
+          .prepare('INSERT OR IGNORE INTO account_roles (account_id, role, assigned_by, created_at) VALUES (?, ?, ?, ?)')
+          .run(staffId, r, admin.id, stamp);
+      }
+
+      if (nextRoles.includes('admin')) {
         await tx.prepare('DELETE FROM staff_roles WHERE account_id = ?').run(staffId);
-        await tx.prepare('DELETE FROM staff_assignments WHERE account_id = ?').run(staffId);
-      } else {
+      } else if (nextRoles.includes('instructor') || nextRoles.includes('coordinator')) {
+        const sr = nextRoles.includes('instructor') ? 'instructor' : 'coordinator';
         await tx
           .prepare(`INSERT INTO staff_roles (account_id, staff_role, assigned_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(account_id) DO UPDATE SET staff_role = excluded.staff_role, updated_at = excluded.updated_at`)
-          .run(staffId, staffRole, admin.id, stamp, stamp);
-        await tx.prepare('DELETE FROM staff_assignments WHERE account_id = ?').run(staffId);
-        for (const item of assignments) {
-          await tx
-            .prepare('INSERT OR IGNORE INTO staff_assignments (id, account_id, course_id, batch_id, assigned_at) VALUES (?, ?, ?, ?, ?)')
-            .run(makeId(), staffId, item.courseId, item.batchId, stamp);
-        }
+          .run(staffId, sr, admin.id, stamp, stamp);
+      } else {
+        await tx.prepare('DELETE FROM staff_roles WHERE account_id = ?').run(staffId);
       }
+
+      await tx.prepare('DELETE FROM staff_assignments WHERE account_id = ?').run(staffId);
+      for (const item of assignments) {
+        await tx
+          .prepare('INSERT OR IGNORE INTO staff_assignments (id, account_id, course_id, batch_id, assigned_at) VALUES (?, ?, ?, ?, ?)')
+          .run(makeId(), staffId, item.courseId, item.batchId, stamp);
+      }
+
       await tx
         .prepare(`INSERT INTO account_controls (account_id, status, reason, updated_at) VALUES (?, ?, ?, ?)
           ON CONFLICT(account_id) DO UPDATE SET status = excluded.status, reason = excluded.reason, updated_at = excluded.updated_at`)
         .run(staffId, active ? 'active' : 'inactive', active ? '' : 'Deactivated by administrator', stamp);
       if (!active) await tx.prepare('DELETE FROM sessions WHERE account_id = ?').run(staffId);
-      await audit(tx, admin.id, `Updated ${staffRole}`, staffId, `${name} · ${active ? 'active' : 'inactive'}${staffRole === 'admin' ? '' : ` · ${assignments.length} assignments`}`);
+      await audit(tx, admin.id, 'Updated account roles', staffId, `${name} · Roles: ${nextRoles.join(', ')} · ${active ? 'active' : 'inactive'}`);
     });
 
-    res.json({ updated: true, assignments: staffRole === 'admin' ? [] : await staffAssignmentsFor(db, staffId) });
+    res.json({ updated: true, roles: nextRoles, assignments: await staffAssignmentsFor(db, staffId) });
   }));
 
   app.post('/api/admin/staff/:id/reset-password', route(async (req, res) => {
     const admin = await requireAccount(db, req, 'admin');
-    const existing = await db
-      .prepare("SELECT a.id, a.name, a.email FROM accounts a WHERE a.id = ? AND a.role = 'admin'")
-      .get(req.params.id);
-    if (!existing) throw notFound('This administrator or staff member is unavailable.');
-    const staffId = String(existing.id);
+    const existing = await findAccount(db, req.params.id);
+    if (!existing || !existing.roles?.some((r) => r === 'admin' || r === 'instructor' || r === 'coordinator')) {
+      throw notFound('This administrator or staff member is unavailable.');
+    }
+    const staffId = existing.id;
     if (staffId === admin.id) throw conflict('Use Change password in your account menu to update your own password.');
     const tempPass = temporaryPassword();
     const hash = await hashPassword(tempPass);
     await transaction(db, async (tx) => {
       await tx.prepare('UPDATE accounts SET password_hash = ?, must_change = 1 WHERE id = ?').run(hash, staffId);
       await tx.prepare('DELETE FROM sessions WHERE account_id = ?').run(staffId);
-      await audit(tx, admin.id, 'Admin/staff password reset', staffId, String(existing.email));
+      await audit(tx, admin.id, 'Admin/staff password reset', staffId, existing.email);
     });
     res.json({ temporaryPassword: tempPass, email: existing.email });
   }));
@@ -374,7 +478,6 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
           .all(...courseIds)
       : [];
 
-    // Scoped students list — STRICTLY NO FEES, PAID AMOUNTS, OR RECEIPTS
     const students: {
       studentId: string; studentName: string; email: string; phone: string;
       courseId: string; courseTitle: string; batchId: string; batchName: string;
@@ -728,9 +831,12 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
       const rows = await db
         .prepare(`SELECT DISTINCT a.id, a.name, a.email
           FROM staff_assignments sa
-          JOIN staff_roles sr ON sr.account_id = sa.account_id AND sr.staff_role = 'instructor'
           JOIN accounts a ON a.id = sa.account_id
           WHERE sa.course_id = ?
+            AND (
+              EXISTS (SELECT 1 FROM staff_roles sr WHERE sr.account_id = a.id AND sr.staff_role = 'instructor')
+              OR EXISTS (SELECT 1 FROM account_roles ar WHERE ar.account_id = a.id AND ar.role = 'instructor')
+            )
             AND NOT EXISTS (SELECT 1 FROM account_controls ac WHERE ac.account_id = a.id AND ac.status <> 'active')
           ORDER BY a.name`)
         .all(cid);
@@ -764,7 +870,12 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
           VALUES (?, ?, ?, '', ?, 'student', ?, ?, ?)`)
         .run(id, courseId, student.id, student.id, subject, body, stamp);
       const instructors = await tx
-        .prepare(`SELECT DISTINCT sa.account_id FROM staff_assignments sa JOIN staff_roles sr ON sr.account_id = sa.account_id AND sr.staff_role = 'instructor' WHERE sa.course_id = ?`)
+        .prepare(`SELECT DISTINCT sa.account_id FROM staff_assignments sa
+          WHERE sa.course_id = ?
+            AND (
+              EXISTS (SELECT 1 FROM staff_roles sr WHERE sr.account_id = sa.account_id AND sr.staff_role = 'instructor')
+              OR EXISTS (SELECT 1 FROM account_roles ar WHERE ar.account_id = sa.account_id AND ar.role = 'instructor')
+            )`)
         .all(courseId);
       for (const ins of instructors) {
         await notifyAccount(tx, String(ins.account_id), `Question from ${student.name}`, `${subject}: ${body.slice(0, 180)}`, 'message', 'messages');
@@ -774,8 +885,7 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
   }));
 
   /* =========================================================================
-     4. COORDINATOR WORKSPACE (NO FEE FIGURES — MAIL-ONLY FEE REMINDER,
-        ENROLL AT DEFAULT FEE PENDING ADMIN APPROVAL, TICKETS, MCQs/ASSESSMENTS)
+     4. COORDINATOR WORKSPACE
      ========================================================================= */
   app.get('/api/coordinator/workspace', route(async (req, res) => {
     const staff = await requireStaff(db, req, ['coordinator', 'admin']);
@@ -922,7 +1032,6 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
     const batchId = field(req.body?.batchId, 'batch', 80, false);
 
     const existing = await db.prepare('SELECT id, role FROM accounts WHERE email = ? COLLATE NOCASE').get(email) as { id: string; role: string } | undefined;
-    if (existing?.role === 'admin') throw conflict('This email belongs to a staff or administrator account.');
     const studentId = existing?.id || makeStudentId();
     const hash = existing ? '' : await hashPassword(temporaryPassword());
     const stamp = now();
@@ -934,6 +1043,15 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
             VALUES (?, 'student', ?, ?, ?, ?, ?, 1, ?)`)
           .run(studentId, name, email, phone, studentId, hash, stamp);
         await tx.prepare('INSERT OR IGNORE INTO student_admissions (account_id, approved_at) VALUES (?, \'\')').run(studentId);
+      } else {
+        // Allow Admin/Instructor/Coordinator email to also hold the Student role simultaneously
+        const existingFull = await findAccount(tx, studentId);
+        const priorRoles = existingFull?.roles || [];
+        for (const r of Array.from(new Set<PortalRole>([...priorRoles, 'student']))) {
+          await tx
+            .prepare('INSERT OR IGNORE INTO account_roles (account_id, role, assigned_by, created_at) VALUES (?, ?, ?, ?)')
+            .run(studentId, r, staff.id, stamp);
+        }
       }
       const prior = await tx.prepare('SELECT id, status FROM enrollments WHERE account_id = ? AND course_id = ?').get(studentId, course.id) as { id: string; status: string } | undefined;
       if (prior?.status === 'approved') throw conflict('This student is already enrolled in this course.');

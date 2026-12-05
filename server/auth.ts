@@ -9,7 +9,13 @@ import { manualMailSender } from './mail-senders.js';
 import { sendPortalMail } from './mail-transport.js';
 import { recordActivity, requestLocation } from './activity.js';
 
-export type AccountRow = Omit<Account, 'mustChangePassword'> & { mustChangePassword: number; passwordHash: string };
+export type PortalRole = 'student' | 'instructor' | 'coordinator' | 'admin';
+export type AccountRow = Omit<Account, 'mustChangePassword'> & {
+  mustChangePassword: number;
+  passwordHash: string;
+  roles?: PortalRole[];
+};
+
 export const accountFields = `id, role, name, email, phone, roll_number AS rollNumber,
   created_at AS createdAt, must_change AS mustChangePassword, password_hash AS passwordHash,
   COALESCE((SELECT status FROM account_controls WHERE account_id = accounts.id), 'active') AS accountStatus,
@@ -20,19 +26,75 @@ const hour = 60 * 60 * 1000;
 const OTP_TTL_MS = 10 * 60 * 1000;
 const OTP_COOLDOWN_MS = 30 * 1000;
 const OTP_MAX_ATTEMPTS = 5;
+const ROLE_ORDER: PortalRole[] = ['admin', 'instructor', 'coordinator', 'student'];
 const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
 
-export function publicAccount(row: AccountRow): Account {
+export async function accountRoles(
+  db: Database,
+  account: { id: string; role: Role; staffRole?: StaffRole | null }
+): Promise<PortalRole[]> {
+  const set = new Set<PortalRole>();
+  let explicitRows: Record<string, unknown>[] = [];
+  try {
+    explicitRows = await db.prepare('SELECT role FROM account_roles WHERE account_id = ?').all(account.id);
+  } catch {
+    explicitRows = [];
+  }
+  for (const row of explicitRows) {
+    const r = String(row.role) as PortalRole;
+    if (ROLE_ORDER.includes(r)) set.add(r);
+  }
+  // Always include implicit legacy role if no explicit account_roles override removed it,
+  // or keep base role synced so existing accounts work identically.
+  if (!explicitRows.length) {
+    if (account.role === 'student') set.add('student');
+    else set.add(account.staffRole || 'admin');
+  } else if (account.role === 'student' && !set.size) {
+    set.add('student');
+  }
+  return ROLE_ORDER.filter((r) => set.has(r));
+}
+
+function primaryStaffRole(roles: PortalRole[], fallback?: StaffRole | null): StaffRole | undefined {
+  if (roles.includes('admin')) return 'admin';
+  if (roles.includes('instructor')) return 'instructor';
+  if (roles.includes('coordinator')) return 'coordinator';
+  return fallback || undefined;
+}
+
+export function publicAccount(row: AccountRow): Account & { roles: PortalRole[] } {
   const { passwordHash: _passwordHash, ...account } = row;
+  const roles: PortalRole[] = row.roles?.length
+    ? row.roles
+    : [row.role === 'student' ? 'student' : (row.staffRole || 'admin')];
+  const staff = primaryStaffRole(roles, row.staffRole);
   return {
     ...account,
-    staffRole: row.role === 'admin' ? (row.staffRole || 'admin') : undefined,
+    staffRole: staff,
+    roles,
     mustChangePassword: Boolean(row.mustChangePassword),
   };
 }
 
-export async function findAccount(db: Database, id: string) {
-  return await db.prepare(`SELECT ${accountFields} FROM accounts WHERE id = ?`).get(id) as unknown as AccountRow | undefined;
+export async function findAccount(db: Database, id: string): Promise<AccountRow | undefined> {
+  const row = await db.prepare(`SELECT ${accountFields} FROM accounts WHERE id = ?`).get(id) as unknown as AccountRow | undefined;
+  if (!row) return undefined;
+  const roles = await accountRoles(db, row);
+  return { ...row, roles, staffRole: primaryStaffRole(roles, row.staffRole) };
+}
+
+async function findAccountForTab(db: Database, identifier: string, tab: Role): Promise<AccountRow | undefined> {
+  const clause = tab === 'student'
+    ? `(role = 'student' OR EXISTS (SELECT 1 FROM account_roles ar WHERE ar.account_id = accounts.id AND ar.role = 'student'))`
+    : `(role = 'admin' OR EXISTS (SELECT 1 FROM account_roles ar WHERE ar.account_id = accounts.id AND ar.role IN ('admin', 'instructor', 'coordinator')))`;
+  const row = await db.prepare(`SELECT ${accountFields} FROM accounts
+    WHERE ${clause} AND (email = ? COLLATE NOCASE OR id = ? COLLATE NOCASE OR roll_number = ? COLLATE NOCASE)`)
+    .get(identifier, identifier, identifier) as unknown as AccountRow | undefined;
+  if (!row) return undefined;
+  const roles = await accountRoles(db, row);
+  if (tab === 'student' && !roles.includes('student')) return undefined;
+  if (tab === 'admin' && !roles.some((r) => r === 'admin' || r === 'instructor' || r === 'coordinator')) return undefined;
+  return { ...row, roles, staffRole: primaryStaffRole(roles, row.staffRole) };
 }
 
 export function requestSessionHash(req: Request) {
@@ -60,20 +122,25 @@ export async function sessionAccount(db: Database, req: Request) {
     .get(token, Date.now()) as { id: string } | undefined;
   const account = session ? await findAccount(db, session.id) : undefined;
   if (account?.accountStatus !== undefined && account.accountStatus !== 'active') return undefined;
-  if (account?.role === 'student' && await db.prepare("SELECT 1 FROM student_admissions WHERE account_id = ? AND approved_at = ''").get(account.id)) return undefined;
+  const hasStaffRole = Boolean(account?.roles?.some((r) => r === 'admin' || r === 'instructor' || r === 'coordinator'));
+  if (account && !hasStaffRole && account.role === 'student' && await db.prepare("SELECT 1 FROM student_admissions WHERE account_id = ? AND approved_at = ''").get(account.id)) {
+    return undefined;
+  }
   return account;
 }
 
 export async function requireAccount(db: Database, req: Request, role?: Role, allowPasswordChange = false) {
   const account = await sessionAccount(db, req);
   if (!account) throw new RequestError(401, 'Sign in to continue.');
+  const roles = account.roles || [account.role === 'student' ? 'student' : (account.staffRole || 'admin')];
   if (role === 'admin') {
-    const staffRole = account.staffRole || 'admin';
-    if (account.role !== 'admin' || staffRole !== 'admin') {
+    if (!roles.includes('admin')) {
       throw new RequestError(403, 'This action requires the main administrator account.');
     }
-  } else if (role && account.role !== role) {
-    throw new RequestError(403, 'This action requires a different account role.');
+  } else if (role === 'student') {
+    if (!roles.includes('student')) {
+      throw new RequestError(403, 'This action requires a student account.');
+    }
   }
   if (account.mustChangePassword && !allowPasswordChange) {
     throw new RequestError(403, 'Set a new password to continue.');
@@ -84,9 +151,11 @@ export async function requireAccount(db: Database, req: Request, role?: Role, al
 export async function requireStaff(db: Database, req: Request, allowed: StaffRole[], allowPasswordChange = false) {
   const account = await sessionAccount(db, req);
   if (!account) throw new RequestError(401, 'Sign in to continue.');
-  if (account.role !== 'admin') throw new RequestError(403, 'This action requires a staff or administrator account.');
-  const staffRole: StaffRole = account.staffRole || 'admin';
-  if (!allowed.includes(staffRole)) {
+  const roles = account.roles || [account.role === 'student' ? 'student' : (account.staffRole || 'admin')];
+  const staffRole: StaffRole | undefined = allowed.includes('admin') && roles.includes('admin')
+    ? 'admin'
+    : allowed.find((r) => roles.includes(r));
+  if (!staffRole) {
     throw new RequestError(403, 'Your account role does not have permission for this section.');
   }
   if (account.mustChangePassword && !allowPasswordChange) {
@@ -171,7 +240,6 @@ async function sendEmailOtpChallenge(
   const codeHash = hashOtp(challengeId, code);
   const expiresAt = nowMs + OTP_TTL_MS;
 
-  // Keep OTP out of the email subject line per OWASP/NIST best practices
   const subject = purpose === '2fa'
     ? 'PBS 2-Factor Verification Code'
     : 'Your PBS Sign-In Verification Code';
@@ -246,13 +314,11 @@ export function mountAuth(app: Express, db: WritableDatabase, hosted: boolean) {
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     const role = req.body?.role;
     if (!password || (role !== 'admin' && role !== 'student')) throw badRequest('Enter your sign-in details.');
-    const account = await db.prepare(`SELECT ${accountFields} FROM accounts
-      WHERE role = ? AND (email = ? COLLATE NOCASE OR id = ? COLLATE NOCASE OR roll_number = ? COLLATE NOCASE)`)
-      .get(role, identifier, identifier, identifier) as unknown as AccountRow | undefined;
+    const account = await findAccountForTab(db, identifier, role);
     const matches = await verifyPassword(password, account?.passwordHash ?? '');
     if (!account || !matches) throw new RequestError(401, 'Check your email or student ID and password.');
     if (account.accountStatus !== 'active') throw new RequestError(403, 'This account is inactive. Contact PBS for help.');
-    if (account.role === 'student' && await db.prepare("SELECT 1 FROM student_admissions WHERE account_id = ? AND approved_at = ''").get(account.id)) {
+    if (role === 'student' && await db.prepare("SELECT 1 FROM student_admissions WHERE account_id = ? AND approved_at = ''").get(account.id)) {
       throw new RequestError(403, 'Your application is awaiting PBS approval. Your sign-in details will be issued after approval.');
     }
 
@@ -273,13 +339,13 @@ export function mountAuth(app: Express, db: WritableDatabase, hosted: boolean) {
         throw new RequestError(401, 'Check your email or student ID and password.');
       }
       if (latest.accountStatus !== 'active') throw new RequestError(403, 'This account is inactive. Contact PBS for help.');
-      if (latest.role === 'student' && await tx.prepare("SELECT 1 FROM student_admissions WHERE account_id = ? AND approved_at = ''").get(latest.id)) {
+      if (role === 'student' && await tx.prepare("SELECT 1 FROM student_admissions WHERE account_id = ? AND approved_at = ''").get(latest.id)) {
         throw new RequestError(403, 'Your application is awaiting PBS approval. Your sign-in details will be issued after approval.');
       }
       await startSession(tx, req, res, latest.id, req.body.remember === true);
       return publicAccount(latest);
     });
-    const actorRole = signedIn.role === 'student' ? 'student' : (signedIn.staffRole || 'admin');
+    const actorRole: PortalRole = role === 'student' ? 'student' : (signedIn.staffRole || 'admin');
     await recordActivity(db, {
       actorId: signedIn.id,
       actorName: signedIn.name,
@@ -295,16 +361,14 @@ export function mountAuth(app: Express, db: WritableDatabase, hosted: boolean) {
     const identifier = field(req.body?.identifier, 'email or student ID', 254).toLowerCase();
     const role = req.body?.role;
     if (role !== 'admin' && role !== 'student') throw badRequest('Choose Student or Admin sign-in.');
-    const account = await db.prepare(`SELECT ${accountFields} FROM accounts
-      WHERE role = ? AND (email = ? COLLATE NOCASE OR id = ? COLLATE NOCASE OR roll_number = ? COLLATE NOCASE)`)
-      .get(role, identifier, identifier, identifier) as unknown as AccountRow | undefined;
+    const account = await findAccountForTab(db, identifier, role);
     if (!account) {
       throw new RequestError(404, role === 'admin'
         ? 'No Admin, Instructor, or Coordinator account matches that email.'
         : 'No student account matches that email or student ID.');
     }
     if (account.accountStatus !== 'active') throw new RequestError(403, 'This account is inactive. Contact PBS for help.');
-    if (account.role === 'student' && await db.prepare("SELECT 1 FROM student_admissions WHERE account_id = ? AND approved_at = ''").get(account.id)) {
+    if (role === 'student' && await db.prepare("SELECT 1 FROM student_admissions WHERE account_id = ? AND approved_at = ''").get(account.id)) {
       throw new RequestError(403, 'Your application is awaiting PBS approval. Sign-in is enabled after approval.');
     }
     const challenge = await sendEmailOtpChallenge(db, account, role, 'otp_login', req.body?.remember === true);
@@ -361,14 +425,15 @@ export function mountAuth(app: Express, db: WritableDatabase, hosted: boolean) {
       if (!deleted.changes) throw new RequestError(401, 'This verification code was already used.');
       const latest = await findAccount(tx, String(row.account_id));
       if (!latest || latest.accountStatus !== 'active') throw new RequestError(403, 'This account is inactive.');
-      if (latest.role === 'student' && await tx.prepare("SELECT 1 FROM student_admissions WHERE account_id = ? AND approved_at = ''").get(latest.id)) {
+      const isStudentTab = String(row.login_tab) === 'student';
+      if (isStudentTab && await tx.prepare("SELECT 1 FROM student_admissions WHERE account_id = ? AND approved_at = ''").get(latest.id)) {
         throw new RequestError(403, 'Your application is awaiting PBS approval.');
       }
       await startSession(tx, req, res, latest.id, Boolean(row.remember));
       return publicAccount(latest);
     });
 
-    const actorRole = signedIn.role === 'student' ? 'student' : (signedIn.staffRole || 'admin');
+    const actorRole: PortalRole = String(row.login_tab) === 'student' ? 'student' : (signedIn.staffRole || 'admin');
     await recordActivity(db, {
       actorId: signedIn.id,
       actorName: signedIn.name,
