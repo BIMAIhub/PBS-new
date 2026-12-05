@@ -1,4 +1,4 @@
-/* PBS Roles, Google Auth, Leaderboard, Support Tickets & Activity Dashboard */
+/* PBS Roles, OTP Auth, Leaderboard, Support Tickets & Time-Lapse User History */
 .pbs-google-divider {
   display: flex;
   align-items: center;
@@ -284,4 +284,169 @@
 .pbs-kpi-tile span {
   font-size: 12.5px;
   color: #425b70;
+}
+
+/* Detailed User History & Time-Lapse Rail */
+.pbs-history-banner {
+  display: grid;
+  gap: 12px;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #0a1d30 0%, #12365c 100%);
+  border: 1px solid rgb(212 169 77 / 0.5);
+  color: #f4f7fa;
+}
+
+.pbs-history-banner h3 {
+  margin: 0;
+  font-size: 19px;
+  color: #ffffff;
+}
+
+.pbs-history-banner p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #c5d7e8;
+}
+
+.pbs-history-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pbs-history-metric {
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.08);
+  border: 1px solid rgb(255 255 255 / 0.14);
+  font-size: 12px;
+  color: #e6eff7;
+}
+
+.pbs-history-metric strong {
+  color: #f3d58a;
+  margin-right: 4px;
+}
+
+.pbs-history-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pbs-history-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pbs-history-pill {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #c9d8e6;
+  background: #ffffff;
+  color: #203b52;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pbs-history-pill[aria-pressed='true'] {
+  background: #0a1d30;
+  border-color: #d4a94d;
+  color: #f4f7fa;
+}
+
+.pbs-timelapse-list {
+  position: relative;
+  display: grid;
+  gap: 0;
+  padding-left: 26px;
+}
+
+.pbs-timelapse-list::before {
+  content: '';
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  bottom: 10px;
+  width: 2px;
+  background: linear-gradient(180deg, #176bb7 0%, #d4a94d 100%);
+  opacity: 0.45;
+}
+
+.pbs-timelapse-step {
+  position: relative;
+  padding-bottom: 14px;
+}
+
+.pbs-timelapse-dot {
+  position: absolute;
+  left: -23px;
+  top: 26px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #176bb7;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 0 0 2px rgb(23 107 183 / 0.3);
+}
+
+.pbs-timelapse-step[data-cat='fees'] .pbs-timelapse-dot,
+.pbs-timelapse-step[data-cat='live'] .pbs-timelapse-dot {
+  background: #d4a94d;
+  box-shadow: 0 0 0 2px rgb(212 169 77 / 0.35);
+}
+
+.pbs-timelapse-gap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 6px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #efe7d5;
+  border: 1px solid #d4a94d80;
+  color: #5c481c;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.pbs-timelapse-card {
+  padding: 12px 15px;
+  border-radius: 12px;
+  border: 1px solid #d8e3ee;
+  background: #ffffff;
+}
+
+.pbs-timelapse-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.pbs-timelapse-card-head strong {
+  font-size: 14px;
+  color: #0a1d30;
+}
+
+.pbs-timelapse-card p {
+  margin: 5px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #355068;
+}
+
+.pbs-timelapse-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 7px;
+  font-size: 11.5px;
+  color: #526a7f;
 }

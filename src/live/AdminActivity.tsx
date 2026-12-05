@@ -1,7 +1,7 @@
-import { useState } from 'react';
-import { Activity, Award, CheckCircle2, LifeBuoy, MapPin, RefreshCw, Send, Users } from 'lucide-react';
-import { messageFrom, send } from './api';
-import { Button, dateTimeLabel, Empty, FormError, Panel, Status, useApiResource } from './ui';
+import { useEffect, useState } from 'react';
+import { Activity, Award, CheckCircle2, Clock, History, LifeBuoy, MapPin, RefreshCw, Send, Users } from 'lucide-react';
+import { api, messageFrom, send } from './api';
+import { Button, dateLabel, dateTimeLabel, Empty, Field, FormError, Input, Panel, Status, useApiResource } from './ui';
 import './roles-tickets.css';
 
 interface AnalyticsData {
@@ -22,6 +22,9 @@ interface AnalyticsData {
     campaignsSent: number; studentsEnrolled: number; assessmentsManaged: number;
     lastLocation: string; lastActiveAt: string;
   }[];
+  admins: {
+    id: string; name: string; email: string; lastLocation: string; lastActiveAt: string;
+  }[];
   instructorAttendance: {
     classId: string; instructorId: string; instructorName: string; sessionTitle: string;
     courseTitle: string; startsAt: string; topic: string; checkedInAt: string; note: string;
@@ -32,6 +35,24 @@ interface AnalyticsData {
   logs: {
     id: string; actorId: string; actorName: string; actorRole: string; eventType: string;
     courseTitle: string; detail: string; location: string; createdAt: string;
+  }[];
+}
+
+interface UserHistoryResponse {
+  user: {
+    id: string; name: string; email: string; phone: string; rollNumber: string;
+    role: 'student' | 'instructor' | 'coordinator' | 'admin';
+    status: string; createdAt: string; lastLocation: string; courses: string[];
+  };
+  summary: {
+    totalEvents: number; totalSpanLabel: string; watchMinutes: number; videosWatched: number;
+    lessonsCompleted: number; liveAttended: number; livePoints: number;
+    filesDownloaded: number; docsDownloaded: number; ticketsCount: number;
+  };
+  timeline: {
+    step: number; id: string; at: string; category: string; title: string;
+    detail: string; courseTitle: string; location: string; meta: string;
+    gapMs: number; gapLabel: string;
   }[];
 }
 
@@ -72,9 +93,30 @@ const EVENT_LABELS: Record<string, string> = {
   instructor_reply: 'Instructor Q&A Reply',
 };
 
+const HISTORY_CATEGORIES = [
+  { id: 'all', label: 'All events' },
+  { id: 'auth', label: 'Logins' },
+  { id: 'learning', label: 'Videos & Learning' },
+  { id: 'live', label: 'Live Sessions' },
+  { id: 'downloads', label: 'Files & Docs' },
+  { id: 'fees', label: 'Fees & Payments' },
+  { id: 'tickets', label: 'Tickets' },
+  { id: 'messages', label: 'Q&A / Messages' },
+  { id: 'staff', label: 'Staff / Admin' },
+];
+
 export function AdminActivityMonitor() {
-  const [tab, setTab] = useState<'students' | 'instructors' | 'tickets' | 'coordinators'>('students');
+  const [tab, setTab] = useState<'history' | 'students' | 'instructors' | 'tickets' | 'coordinators'>('history');
   const [roleFilter, setRoleFilter] = useState('all');
+  const [historyRole, setHistoryRole] = useState<'student' | 'instructor' | 'coordinator' | 'admin'>('student');
+  const [selectedUserId, setSelectedUserId] = useState('');
+  const [nameQuery, setNameQuery] = useState('');
+  const [historyOrder, setHistoryOrder] = useState<'chronological' | 'latest'>('chronological');
+  const [historyCat, setHistoryCat] = useState('all');
+  const [historyData, setHistoryData] = useState<UserHistoryResponse | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
+
   const [replyText, setReplyText] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [opError, setOpError] = useState('');
@@ -83,8 +125,67 @@ export function AdminActivityMonitor() {
   const analytics = useApiResource<AnalyticsData>(`/admin/activity-analytics?role=${encodeURIComponent(roleFilter)}`);
   const tickets = useApiResource<{ tickets: TicketItem[]; summary: { open: number; inProgress: number; resolved: number; total: number } }>('/tickets');
 
+  const data = analytics.data;
+  const ticketSummary = tickets.data?.summary;
+
+  const peopleByRole: Record<'student' | 'instructor' | 'coordinator' | 'admin', { id: string; name: string; email: string }[]> = {
+    student: (data?.students || []).map((s) => ({ id: s.studentId, name: s.name, email: s.email })),
+    instructor: (data?.instructors || []).map((i) => ({ id: i.id, name: i.name, email: i.email })),
+    coordinator: (data?.coordinators || []).map((c) => ({ id: c.id, name: c.name, email: c.email })),
+    admin: (data?.admins || []).map((a) => ({ id: a.id, name: a.name, email: a.email })),
+  };
+
+  const rolePeople = peopleByRole[historyRole] || [];
+  const filteredPeople = rolePeople.filter((p) =>
+    `${p.name} ${p.email}`.toLowerCase().includes(nameQuery.trim().toLowerCase())
+  );
+
+  // Auto-select first user when role changes or data loads
+  useEffect(() => {
+    if (!rolePeople.length) {
+      setSelectedUserId('');
+      setHistoryData(null);
+      return;
+    }
+    if (!selectedUserId || !rolePeople.some((p) => p.id === selectedUserId)) {
+      setSelectedUserId(rolePeople[0].id);
+    }
+  }, [historyRole, data]);
+
+  // Fetch complete time-lapse user history whenever selectedUserId changes
+  useEffect(() => {
+    if (!selectedUserId) return;
+    let active = true;
+    setHistoryLoading(true);
+    setHistoryError('');
+    api<UserHistoryResponse>(`/admin/user-history/${encodeURIComponent(selectedUserId)}`)
+      .then((res) => { if (active) setHistoryData(res); })
+      .catch((err) => { if (active) { setHistoryError(messageFrom(err)); setHistoryData(null); } })
+      .finally(() => { if (active) setHistoryLoading(false); });
+    return () => { active = false; };
+  }, [selectedUserId]);
+
+  function openUserHistory(role: 'student' | 'instructor' | 'coordinator' | 'admin', userId: string) {
+    setHistoryRole(role);
+    setSelectedUserId(userId);
+    setNameQuery('');
+    setHistoryCat('all');
+    setTab('history');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   async function refreshAll() {
     await Promise.all([analytics.refresh(), tickets.refresh()]);
+    if (selectedUserId) {
+      setHistoryLoading(true);
+      try {
+        setHistoryData(await api<UserHistoryResponse>(`/admin/user-history/${encodeURIComponent(selectedUserId)}`));
+      } catch (err) {
+        setHistoryError(messageFrom(err));
+      } finally {
+        setHistoryLoading(false);
+      }
+    }
   }
 
   async function replyTicket(id: string) {
@@ -108,8 +209,13 @@ export function AdminActivityMonitor() {
     } catch (e) { setOpError(messageFrom(e)); } finally { setBusy(false); }
   }
 
-  const data = analytics.data;
-  const ticketSummary = tickets.data?.summary;
+  const visibleTimeline = (() => {
+    if (!historyData) return [];
+    const base = historyCat === 'all'
+      ? historyData.timeline
+      : historyData.timeline.filter((item) => item.category === historyCat);
+    return historyOrder === 'chronological' ? base : [...base].reverse();
+  })();
 
   return (
     <div className="pbs-live-stack">
@@ -122,6 +228,7 @@ export function AdminActivityMonitor() {
       </div>
 
       <div className="pbs-live-tabs" role="group" aria-label="Activity monitor tabs">
+        <button type="button" aria-pressed={tab === 'history'} onClick={() => setTab('history')}><History size={15} /> User Detailed History (Time-Lapse)</button>
         <button type="button" aria-pressed={tab === 'students'} onClick={() => setTab('students')}><Users size={15} /> Student Activity &amp; Watch Logs</button>
         <button type="button" aria-pressed={tab === 'instructors'} onClick={() => setTab('instructors')}><Award size={15} /> Instructor Activity &amp; Attendance</button>
         <button type="button" aria-pressed={tab === 'tickets'} onClick={() => setTab('tickets')}><LifeBuoy size={15} /> Support Tickets ({(ticketSummary?.open || 0) + (ticketSummary?.inProgress || 0)} pending)</button>
@@ -130,6 +237,154 @@ export function AdminActivityMonitor() {
 
       <FormError error={analytics.error || tickets.error || opError} />
       {notice && <p className="pbs-form-status" role="status">{notice}</p>}
+
+      {tab === 'history' && (
+        <Panel
+          title="Select Student, Instructor, Coordinator or Admin — Complete Time-Lapse History"
+          action={<Button quiet onClick={() => void refreshAll()}><RefreshCw size={15} /> Refresh</Button>}
+        >
+          <div className="pbs-live-stack">
+            <div className="pbs-history-pills" role="group" aria-label="Select user role">
+              {([
+                ['student', `Student (${peopleByRole.student.length})`],
+                ['instructor', `Instructor (${peopleByRole.instructor.length})`],
+                ['coordinator', `Coordinator (${peopleByRole.coordinator.length})`],
+                ['admin', `Admin (${peopleByRole.admin.length})`],
+              ] as const).map(([roleKey, label]) => (
+                <button
+                  key={roleKey}
+                  type="button"
+                  className="pbs-history-pill"
+                  aria-pressed={historyRole === roleKey}
+                  onClick={() => { setHistoryRole(roleKey); setNameQuery(''); setHistoryCat('all'); }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="pbs-form-grid">
+              <Input
+                label={`Search ${historyRole} by name or email`}
+                value={nameQuery}
+                placeholder="Type a name to filter…"
+                onChange={(e) => setNameQuery(e.target.value)}
+              />
+              <Field label={`Select ${historyRole} name`}>
+                <select
+                  value={selectedUserId}
+                  onChange={(e) => setSelectedUserId(e.target.value)}
+                  disabled={!filteredPeople.length}
+                >
+                  {!filteredPeople.length && <option value="">No matching {historyRole}s found</option>}
+                  {filteredPeople.map((person) => (
+                    <option key={person.id} value={person.id}>
+                      {person.name} — {person.email}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+
+            <FormError error={historyError} />
+            {historyLoading && <p className="pbs-muted" role="status">Loading complete historical timeline…</p>}
+
+            {!historyLoading && historyData && (
+              <div className="pbs-live-stack">
+                <section className="pbs-history-banner">
+                  <div className="pbs-section-top">
+                    <div>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 4 }}>
+                        <span className="pbs-category-pill">{historyData.user.role.toUpperCase()}</span>
+                        <Status value={historyData.user.status} />
+                      </div>
+                      <h3>{historyData.user.name}</h3>
+                      <p>
+                        {historyData.user.email}
+                        {historyData.user.phone ? ` · ${historyData.user.phone}` : ''}
+                        {` · Joined ${dateLabel(historyData.user.createdAt)}`}
+                        {historyData.user.lastLocation ? ` · Last location: ${historyData.user.lastLocation}` : ''}
+                      </p>
+                      {historyData.user.courses.length > 0 && (
+                        <p style={{ marginTop: 4 }}><strong>Courses / Batches:</strong> {historyData.user.courses.join(' · ')}</p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="pbs-history-metrics">
+                    <span className="pbs-history-metric"><strong>{historyData.summary.totalEvents}</strong> Total history events</span>
+                    <span className="pbs-history-metric"><strong>{historyData.summary.totalSpanLabel}</strong> Active span</span>
+                    {historyData.user.role === 'student' && <>
+                      <span className="pbs-history-metric"><strong>{historyData.summary.videosWatched}</strong> Videos watched ({historyData.summary.watchMinutes} min)</span>
+                      <span className="pbs-history-metric"><strong>{historyData.summary.lessonsCompleted}</strong> Lessons completed</span>
+                      <span className="pbs-history-metric"><strong>{historyData.summary.liveAttended}</strong> Live attended ({historyData.summary.livePoints} pts)</span>
+                      <span className="pbs-history-metric"><strong>{historyData.summary.filesDownloaded}</strong> Files · <strong>{historyData.summary.docsDownloaded}</strong> Fees/Docs downloaded</span>
+                      <span className="pbs-history-metric"><strong>{historyData.summary.ticketsCount}</strong> Support tickets</span>
+                    </>}
+                    {historyData.user.role === 'instructor' && (
+                      <span className="pbs-history-metric"><strong>{historyData.summary.liveAttended}</strong> Live session check-ins</span>
+                    )}
+                    {historyData.user.role === 'coordinator' && (
+                      <span className="pbs-history-metric"><strong>{historyData.summary.ticketsCount}</strong> Tickets resolved</span>
+                    )}
+                  </div>
+                </section>
+
+                <div className="pbs-history-filters">
+                  <div className="pbs-history-pills">
+                    {HISTORY_CATEGORIES.map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        className="pbs-history-pill"
+                        aria-pressed={historyCat === cat.id}
+                        onClick={() => setHistoryCat(cat.id)}
+                      >
+                        {cat.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="pbs-actions">
+                    <Button
+                      quiet
+                      onClick={() => setHistoryOrder((o) => (o === 'chronological' ? 'latest' : 'chronological'))}
+                    >
+                      <Clock size={14} /> {historyOrder === 'chronological' ? 'Order: Oldest → Newest (Time-Lapse)' : 'Order: Newest → Oldest'}
+                    </Button>
+                  </div>
+                </div>
+
+                {!visibleTimeline.length ? (
+                  <Empty title="No events in this filter">Choose "All events" to inspect the user's full history.</Empty>
+                ) : (
+                  <div className="pbs-timelapse-list">
+                    {visibleTimeline.map((item) => (
+                      <div className="pbs-timelapse-step" data-cat={item.category} key={`${item.step}:${item.id}`}>
+                        <span className="pbs-timelapse-dot" aria-hidden="true" />
+                        <span className="pbs-timelapse-gap">
+                          <Clock size={11} /> Step #{item.step} · {item.gapLabel}
+                        </span>
+                        <article className="pbs-timelapse-card">
+                          <div className="pbs-timelapse-card-head">
+                            <strong>{item.title}</strong>
+                            <span className="pbs-muted pbs-small">{dateTimeLabel(item.at)}</span>
+                          </div>
+                          <p>{item.detail}</p>
+                          <div className="pbs-timelapse-meta">
+                            <span className="pbs-category-pill">{item.category}</span>
+                            {item.courseTitle && <span>Course: <strong>{item.courseTitle}</strong></span>}
+                            {item.location && <span><MapPin size={11} style={{ verticalAlign: '-1px' }} /> {item.location}</span>}
+                          </div>
+                        </article>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </Panel>
+      )}
 
       {tab === 'students' && data && (
         <div className="pbs-live-stack">
@@ -166,6 +421,7 @@ export function AdminActivityMonitor() {
                       <th>Live Sessions</th>
                       <th>Files / Fees Downloaded</th>
                       <th>Last Location &amp; Seen</th>
+                      <th>Timeline</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -180,6 +436,11 @@ export function AdminActivityMonitor() {
                         <td>
                           {s.lastLocation ? <span><MapPin size={12} style={{ verticalAlign: '-2px' }} /> {s.lastLocation}</span> : '—'}
                           <small>{s.lastActiveAt ? dateTimeLabel(s.lastActiveAt) : 'Not logged yet'}</small>
+                        </td>
+                        <td>
+                          <Button quiet onClick={() => openUserHistory('student', s.studentId)}>
+                            <History size={14} /> Full history
+                          </Button>
                         </td>
                       </tr>
                     ))}
@@ -198,7 +459,7 @@ export function AdminActivityMonitor() {
               <div className="pbs-table-scroll">
                 <table className="pbs-table">
                   <thead>
-                    <tr><th>Instructor</th><th>Assigned Courses</th><th>Live Check-ins</th><th>Topics Updated</th><th>Course/Video Edits</th><th>Student Replies</th><th>Last Location</th></tr>
+                    <tr><th>Instructor</th><th>Assigned Courses</th><th>Live Check-ins</th><th>Topics Updated</th><th>Course/Video Edits</th><th>Student Replies</th><th>Last Location</th><th>Timeline</th></tr>
                   </thead>
                   <tbody>
                     {data.instructors.map((i) => (
@@ -210,6 +471,11 @@ export function AdminActivityMonitor() {
                         <td>{i.contentEdits}</td>
                         <td>{i.repliesSent}</td>
                         <td>{i.lastLocation || '—'}<small>{i.lastActiveAt ? dateTimeLabel(i.lastActiveAt) : ''}</small></td>
+                        <td>
+                          <Button quiet onClick={() => openUserHistory('instructor', i.id)}>
+                            <History size={14} /> Full history
+                          </Button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -300,7 +566,7 @@ export function AdminActivityMonitor() {
               <div className="pbs-table-scroll">
                 <table className="pbs-table">
                   <thead>
-                    <tr><th>Coordinator</th><th>Courses</th><th>Tickets Resolved</th><th>Fee Reminders</th><th>Campaigns</th><th>Enrollments</th><th>MCQs / Checks</th><th>Last Location</th></tr>
+                    <tr><th>Coordinator</th><th>Courses</th><th>Tickets Resolved</th><th>Fee Reminders</th><th>Campaigns</th><th>Enrollments</th><th>MCQs / Checks</th><th>Last Location</th><th>Timeline</th></tr>
                   </thead>
                   <tbody>
                     {data.coordinators.map((c) => (
@@ -313,6 +579,11 @@ export function AdminActivityMonitor() {
                         <td>{c.studentsEnrolled}</td>
                         <td>{c.assessmentsManaged}</td>
                         <td>{c.lastLocation || '—'}<small>{c.lastActiveAt ? dateTimeLabel(c.lastActiveAt) : ''}</small></td>
+                        <td>
+                          <Button quiet onClick={() => openUserHistory('coordinator', c.id)}>
+                            <History size={14} /> Full history
+                          </Button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
