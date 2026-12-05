@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import {
   ArrowDownToLine, ArrowRight, BookOpen, BriefcaseBusiness, CircleHelp, ClipboardList, Copy,
-  Activity, Award, CalendarDays, Cloud, FilePenLine, Mail, Megaphone, Paintbrush, Pencil, Smartphone, Tag, Trash2, LayoutDashboard, CreditCard, FileText, IndianRupee, KeyRound, LogOut, MessageSquare, Plus, Search, UserRound, Users, Video
+  Activity, Award, CalendarDays, Cloud, FilePenLine, LifeBuoy, Mail, Megaphone, Paintbrush, Pencil, Smartphone, Tag, Trash2, LayoutDashboard, CreditCard, FileText, IndianRupee, KeyRound, LogOut, MessageSquare, Plus, Search, UserCog, UserRound, Users, Video
 } from 'lucide-react';
 import { PortalDialog } from '../components/student-dashboard/PortalUI';
 import { WorkspaceChrome, type WorkspaceNavGroup } from '../components/student-dashboard/WorkspaceChrome';
@@ -36,15 +36,19 @@ import { NotificationCenter } from './Notifications';
 import { initialWorkspacePage, MobileAppPage } from './MobileApp';
 import { BrandingAdmin } from './BrandingAdmin';
 import { LiveClassesAdmin } from './LiveClassesAdmin';
+import { StaffManager } from './StaffManager';
+import { AdminActivityMonitor } from './AdminActivity';
 import { resolveCourseCover } from './course-covers';
 import type { AdminAcademyData } from './academy-types';
 import type { Account, AdminWorkspaceData, Assignment, Course, CourseResource, Enrollment, Lesson, Module, Receipt, StudentRecord } from './types';
-import { Button, dateLabel, dateTimeLabel, DialogForm, Empty, ExternalLink, Field, FormError, Input, money, Panel, Status, useApiResource, value } from './ui';
+import { Button, dateLabel, DialogForm, Empty, ExternalLink, Field, FormError, Input, money, Panel, Status, useApiResource, value } from './ui';
 
-type Page = 'leads' | 'past-students' | 'resources' | 'overview' | 'students' | 'courses' | 'sessions' | 'enrollments' | 'payments' | 'projects' | 'placements' | 'messages' | 'certificates' | 'integrations' | 'activity' | 'offers' | 'curriculum' | 'branding' | 'course-feedback' | 'mail' | 'batches' | 'notices' | 'data-reset' | 'mobile-app';
+type Page = 'leads' | 'past-students' | 'resources' | 'overview' | 'staff' | 'activity-monitor' | 'students' | 'courses' | 'sessions' | 'enrollments' | 'payments' | 'projects' | 'placements' | 'messages' | 'certificates' | 'integrations' | 'activity' | 'offers' | 'curriculum' | 'branding' | 'course-feedback' | 'mail' | 'batches' | 'notices' | 'data-reset' | 'mobile-app';
 const groups: WorkspaceNavGroup<Page>[] = [
   { label: 'Administration', pages: [
     { id: 'overview', label: 'Academy overview', icon: LayoutDashboard },
+    { id: 'staff', label: 'Staff & roles', icon: UserCog },
+    { id: 'activity-monitor', label: 'Activity, attendance & tickets', icon: LifeBuoy },
     { id: 'leads', label: 'Brochure leads', icon: UserRound },
     { id: 'students', label: 'Students', icon: Users },
     { id: 'courses', label: 'Courses & videos', icon: BookOpen },
@@ -203,6 +207,7 @@ function EnrollmentList({ enrollments, open, payment = false }: { enrollments: E
     {enrollments.map(enrollment => <article className="pbs-record-row" key={enrollment.id}>
       <div><h3>{enrollment.studentName}</h3><p>{enrollment.courseTitle}</p>
         <p className="pbs-muted">{enrollment.email} · {dateLabel(enrollment.submittedAt)}</p>
+        {enrollment.notes && <p className="pbs-muted pbs-small">{enrollment.notes}</p>}
         {enrollment.requestedPayment > 0 && <p className="pbs-muted">{money(enrollment.requestedPayment)} reported · {enrollment.reference}</p>}
         {payment && <p className="pbs-muted">{money(enrollment.total - enrollment.paid)} due · {money(enrollment.paid)} received</p>}
       </div>
@@ -298,6 +303,8 @@ export function AdminWorkspace({ account, onAccount, onSignOut }: {
       notifications={<NotificationCenter onNavigate={target => { if (groups.some(group => group.pages.some(item => item.id === target))) navigate(target as Page); }} />}
       onHelp={() => show({ kind: 'help' })}
       searchActions={[
+        { label: 'Add instructor / coordinator', icon: UserCog, run: () => navigate('staff') },
+        { label: 'Activity, attendance & tickets', icon: LifeBuoy, run: () => navigate('activity-monitor') },
         { label: 'Create course', icon: Plus, run: () => show({ kind: 'course' }) },
         { label: 'Enroll student', icon: Users, run: () => data?.courses.length ? show({ kind: 'enroll' }) : navigate('courses') },
       ]}
@@ -313,6 +320,8 @@ export function AdminWorkspace({ account, onAccount, onSignOut }: {
       {!data && !error && <p className="pbs-muted" role="status">Loading records…</p>}
       {academy.data && !academy.data.payment.paymentUpiId && ['overview', 'students', 'courses', 'enrollments'].includes(page) && <div className="pbs-inset pbs-payment-setup pbs-section-top"><div><strong>Enable scan-to-pay & UPI app payments</strong><p className="pbs-muted">Add your verified business UPI ID and payee name. Students can apply while payment setup is pending.</p></div><Button onClick={() => show({ kind: 'payment-settings' })}>Set up student payments</Button></div>}
       {data && page === 'overview' && <AdminOverview data={data} academy={academy.data} navigate={navigate} onEnroll={() => data.courses.length ? show({ kind: 'enroll' }) : show({ kind: 'course' })} />}
+      {page === 'staff' && <StaffManager />}
+      {page === 'activity-monitor' && <AdminActivityMonitor />}
       {data && page === 'leads' && <LeadsAdmin onCampaign={()=>{setMailAudience('leads');navigate('mail');}} onEnroll={lead=>show({kind:'enroll',courseId:lead.courseId,student:data.students.find(s=>s.email.toLowerCase()===lead.email.toLowerCase()),lead})}/>}
       {data && page === 'past-students' && <PastStudentsAdmin courses={data.courses} onChanged={refreshAll}/>}
       {data && page === 'resources' && <ResourceManager courses={data.courses} initialCourseId={resourceCourse}/>}

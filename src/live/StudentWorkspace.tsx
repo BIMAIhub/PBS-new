@@ -2,7 +2,7 @@ import { StudentCourseFeedback } from './CourseFeedback';
 import { useEffect, useState } from 'react';
 import {
   ArrowRight, Award, BookOpen, Bot, CalendarDays, Clock, CreditCard, Download, FileText, IdCard,
-  Compass, Gift, Megaphone, Route, Smartphone, UserRound, KeyRound, Layers, LayoutDashboard, LogOut, MessageSquare, Play, Plus, Settings, Share2
+  Compass, Gift, LifeBuoy, Megaphone, Route, Smartphone, UserRound, KeyRound, Layers, LayoutDashboard, LogOut, MessageSquare, Play, Plus, Settings, Share2
 } from 'lucide-react';
 import { PortalDialog } from '../components/student-dashboard/PortalUI';
 import { WorkspaceActionRow, WorkspaceChrome, type WorkspaceNavGroup } from '../components/student-dashboard/WorkspaceChrome';
@@ -15,7 +15,6 @@ import { send } from './api';
 import { StudentCertificates } from './Certificates';
 import { StudentReferrals } from './Referrals';
 import { LearningRoadmap,StudentNotices } from './AcademyExperience';
-import { PortfolioHub } from './PortfolioHub';
 import { PortfolioBuilder } from './PortfolioBuilder';
 import { ProfilePage } from './ProfilePage';
 import { NotificationCenter } from './Notifications';
@@ -29,11 +28,12 @@ import { CertificateDialog } from './Certificates';
 import { TaskAssignments } from './TaskAssignments';
 import { CourseInformation } from './CourseInformation';
 import { LiveClassesStudent, NextLiveSession } from './LiveClassesStudent';
+import { StudentInstructorQA, StudentLeaderboard, StudentTickets, trackClientActivity } from './StudentExtras';
 import type { AcademyData } from './academy-types';
 import type { Account, AssessmentQuestion, AssessmentResult, Catalog, Course, CourseSummary, Enrollment, StudentWorkspaceData } from './types';
-import { Button, dateLabel, dateTimeLabel, DialogForm, Empty, ExternalLink, Field, FormError, Input, money, Panel, Status, useApiResource, value } from './ui';
+import { Button, dateLabel, DialogForm, Empty, ExternalLink, Field, FormError, Input, money, Panel, Status, useApiResource, value } from './ui';
 
-type Page = 'overview' | 'courses' | 'sessions' | 'project' | 'downloads' | 'fees' | 'reviews' | 'messages' | 'certificates' | 'portfolio' | 'profile' | 'explore' | 'course-feedback' | 'referrals' | 'roadmap' | 'notices' | 'mobile-app';
+type Page = 'overview' | 'courses' | 'sessions' | 'project' | 'downloads' | 'fees' | 'reviews' | 'messages' | 'tickets' | 'certificates' | 'portfolio' | 'profile' | 'explore' | 'course-feedback' | 'referrals' | 'roadmap' | 'notices' | 'mobile-app';
 const groups: WorkspaceNavGroup<Page>[] = [
   { label: 'Learning', pages: [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -44,7 +44,9 @@ const groups: WorkspaceNavGroup<Page>[] = [
     { id: 'notices', label: 'News & notices', icon: Megaphone },
     { id: 'project', label: 'Assignments & tests', icon: Layers },
   ] },
-  { label: 'Resources', pages: [
+  { label: 'Resources & Support', pages: [
+    { id: 'tickets', label: 'Support & tickets', icon: LifeBuoy },
+    { id: 'messages', label: 'Instructor Q&A & messages', icon: MessageSquare },
     { id: 'mobile-app', label: 'PBS app & alerts', icon: Smartphone },
     { id: 'downloads', label: 'Downloads', icon: Download },
     { id: 'fees', label: 'Fees & payments', icon: CreditCard },
@@ -54,7 +56,6 @@ const groups: WorkspaceNavGroup<Page>[] = [
     { id: 'profile', label: 'My profile & CV', icon: UserRound },
     { id: 'reviews', label: 'Project reviews', icon: FileText },
     { id: 'course-feedback', label: 'Course feedback', icon: MessageSquare },
-    { id: 'messages', label: 'Messages', icon: MessageSquare },
   ] },
 ];
 
@@ -94,13 +95,14 @@ function StudentOverview({ data, completed, open, navigate }: {
         </div>
         <div className="pbs-course-feature-image" aria-hidden="true" />
       </section>
-      <Panel title="Study tools">
-        <WorkspaceActionRow action={{label:'My learning roadmap',detail:'Your modules, live sessions and course credential',icon:Route,run:()=>navigate('roadmap')}}/><WorkspaceActionRow action={{ label: 'Study timer', detail: 'Start a focus session', icon: Clock, run: () => open({ kind: 'timer' }) }} />
+      <Panel title="Study tools & support">
+        <WorkspaceActionRow action={{label:'Raise technical / Revit ticket',detail:'Installation, software & website support from Coordinator',icon:LifeBuoy,run:()=>navigate('tickets')}}/>
+        <WorkspaceActionRow action={{label:'Ask course instructor',detail:'Message your assigned instructor directly',icon:MessageSquare,run:()=>navigate('messages')}}/>
+        <WorkspaceActionRow action={{label:'My learning roadmap',detail:'Your modules, live sessions and course credential',icon:Route,run:()=>navigate('roadmap')}}/>
+        <WorkspaceActionRow action={{ label: 'Study timer', detail: 'Start a focus session', icon: Clock, run: () => open({ kind: 'timer' }) }} />
         <WorkspaceActionRow action={{ label: 'Assignments & tests', detail: 'Submit or review your project', icon: Layers, run: () => navigate('project') }} />
         <WorkspaceActionRow action={{ label: 'BIM assistant', detail: 'Ask about a BIM workflow', icon: Bot, run: () => open({ kind: 'assistant' }) }} />
-        <WorkspaceActionRow action={{ label: 'Student documents', detail: 'View and print your student ID', icon: IdCard, run: () => navigate('courses') }} />
         <WorkspaceActionRow action={{ label: 'My certificates', detail: 'Earn and share your course credentials', icon: Award, run: () => navigate('certificates') }} />
-        <WorkspaceActionRow action={{ label: 'Portfolio & LinkedIn', detail: 'Show your professional work', icon: Share2, run: () => navigate('portfolio') }} />
       </Panel>
     </div>
     <dl className="pbs-learning-stats pbs-student-stats">
@@ -214,7 +216,24 @@ export function StudentWorkspace({ account, onAccount, onSignOut }: {
   const completed = new Set(data?.completions.map(completion => completion.lessonId));
   const course = dialog && 'courseId' in dialog ? data?.courses.find(course => course.id === dialog.courseId) : undefined;
   const close = () => setDialog(undefined);
-  const show = (next: Dialog) => { setNotice(''); setDialog(next); };
+  const show = (next: Dialog) => {
+    setNotice('');
+    if (next.kind === 'document') {
+      if (next.document.kind === 'receipt') {
+        trackClientActivity('fee_download', `Opened payment receipt ${next.document.receipt.number} (${next.document.receipt.courseTitle})`, '', next.document.receipt.id);
+      } else if (next.document.kind === 'statement') {
+        trackClientActivity('fee_download', `Opened fee statement (${next.document.enrollment.courseTitle})`, next.document.enrollment.courseId, next.document.enrollment.id);
+      } else if (next.document.kind === 'letter') {
+        trackClientActivity('doc_download', `Opened bonafide letter (${next.document.enrollment.courseTitle})`, next.document.enrollment.courseId, next.document.enrollment.id);
+      } else if (next.document.kind === 'id') {
+        trackClientActivity('doc_download', 'Opened Student ID card');
+      }
+    } else if (next.kind === 'classroom') {
+      const targetCourse = data?.courses.find(c => c.id === next.courseId);
+      trackClientActivity('video_watch', `Opened classroom: ${targetCourse?.title || next.courseId}`, next.courseId);
+    }
+    setDialog(next);
+  };
   function navigate(next: Page) {
     setPage(next); setNotice(''); window.scrollTo({ top: 0, behavior: 'instant' });
     void refreshAll();
@@ -231,6 +250,8 @@ export function StudentWorkspace({ account, onAccount, onSignOut }: {
       notifications={<NotificationCenter onNavigate={target => { if (groups.some(group => group.pages.some(item => item.id === target))) navigate(target as Page); }} />}
       onHelp={() => show({ kind: 'help' })}
       searchActions={[
+        { label: 'Raise support ticket', icon: LifeBuoy, run: () => navigate('tickets') },
+        { label: 'Ask course instructor', icon: MessageSquare, run: () => navigate('messages') },
         { label: 'Explore courses', icon: BookOpen, run: () => show({ kind: 'catalog' }) },
         { label: 'Study timer', icon: Clock, run: () => show({ kind: 'timer' }) },
         { label: 'BIM assistant', icon: Bot, run: () => show({ kind: 'assistant' }) },
@@ -246,8 +267,9 @@ export function StudentWorkspace({ account, onAccount, onSignOut }: {
       <FormError error={error || academy.error} />
       {!data && !error && <p className="pbs-muted" role="status">Loading your workspace…</p>}
       {notice && <p className="pbs-form-status pbs-notice" role="status">{notice}</p>}
-      {data && page === 'overview' && <div className="pbs-live-stack"><StudentOverview data={data} completed={completed} open={show} navigate={navigate} /><StudentNotices compact/><StudentPastTraining onCertificates={()=>navigate('certificates')} onProfile={()=>navigate('profile')}/></div>}
+      {data && page === 'overview' && <div className="pbs-live-stack"><StudentOverview data={data} completed={completed} open={show} navigate={navigate} /><StudentLeaderboard /><StudentNotices compact/><StudentPastTraining onCertificates={()=>navigate('certificates')} onProfile={()=>navigate('profile')}/></div>}
       {data && page === 'courses' && <div className="pbs-live-stack"><StudentCourses data={data} account={account} open={show} academy={academy.data} /><StudentPastTraining onCertificates={()=>navigate('certificates')} onProfile={()=>navigate('profile')}/></div>}
+      {data && page === 'tickets' && <StudentTickets courses={data.courses} />}
       {data && page === 'fees' && <StudentFees data={data} catalog={catalog.data} open={show} academy={academy.data} onWallet={() => navigate('referrals')} />}
       {data && page === 'referrals' && <StudentReferrals enrollments={data.enrollments} onChanged={refreshAll} />}
       {page === 'roadmap' && <LearningRoadmap onCourses={()=>navigate('courses')} onCertificates={()=>navigate('certificates')}/>}
@@ -291,7 +313,7 @@ export function StudentWorkspace({ account, onAccount, onSignOut }: {
           })}
         </Panel>
       </div>}
-      {data && page === 'messages' && <MessagesPanel messages={data.messages} onCompose={() => show({ kind: 'message' })} />}
+      {data && page === 'messages' && <div className="pbs-live-stack"><StudentInstructorQA /><MessagesPanel messages={data.messages} onCompose={() => show({ kind: 'message' })} /></div>}
     </WorkspaceChrome>
 
     {dialog?.kind === 'catalog' && (catalog.data ? <CatalogDialog catalog={catalog.data} onClose={close} onChoose={course => show({ kind: 'apply', course })} />

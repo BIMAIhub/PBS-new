@@ -3,14 +3,16 @@ import { PortalBrand } from './components/student-dashboard/PortalUI';
 import { PasswordForm } from './live/AccountForms';
 import { api, messageFrom, send } from './live/api';
 import { SignIn } from './live/SignIn';
-import type { Account, Portfolio } from './live/types';
-import { Button, ExternalLink, FormError, useApiResource } from './live/ui';
+import type { Account } from './live/types';
+import { Button, FormError } from './live/ui';
 import { PublicCertificate } from './live/Certificates';
 import { clearPhoneNotifications, PublicMobileApp } from './live/MobileApp';
 
 const PublicExplore = lazy(() => import('./live/Explore').then(module => ({ default: module.PublicExplore })));
 const PublicPortfolio = lazy(() => import('./live/PublicPortfolio').then(module => ({ default: module.PublicPortfolioPage })));
 const AdminWorkspace = lazy(() => import('./live/AdminWorkspace').then(module => ({ default: module.AdminWorkspace })));
+const InstructorWorkspace = lazy(() => import('./live/InstructorWorkspace').then(module => ({ default: module.InstructorWorkspace })));
+const CoordinatorWorkspace = lazy(() => import('./live/CoordinatorWorkspace').then(module => ({ default: module.CoordinatorWorkspace })));
 const StudentWorkspace = lazy(() => import('./live/StudentWorkspace').then(module => ({ default: module.StudentWorkspace })));
 
 function portfolioId() {
@@ -53,11 +55,25 @@ function Portal() {
     <FormError error={error} />
     {passwordOpen && <PasswordForm account={account} onClose={() => setPasswordOpen(false)} onSaved={setAccount} />}
   </main>;
+
+  function renderWorkspace() {
+    if (!account) return null;
+    if (account.role === 'student') {
+      return <StudentWorkspace account={account} onAccount={setAccount} onSignOut={() => void signOut()} />;
+    }
+    if (account.staffRole === 'instructor') {
+      return <InstructorWorkspace account={account} onAccount={setAccount} onSignOut={() => void signOut()} />;
+    }
+    if (account.staffRole === 'coordinator') {
+      return <CoordinatorWorkspace account={account} onAccount={setAccount} onSignOut={() => void signOut()} />;
+    }
+    return <AdminWorkspace account={account} onAccount={setAccount} onSignOut={() => void signOut()} />;
+  }
+
   return <>
     {error && <div className="pbs-site-error"><FormError error={error} /></div>}
     <Suspense fallback={<p className="pbs-route-loading" role="status">Loading workspace…</p>}>
-      {account.role === 'admin' ? <AdminWorkspace account={account} onAccount={setAccount} onSignOut={() => void signOut()} /> :
-        <StudentWorkspace account={account} onAccount={setAccount} onSignOut={() => void signOut()} />}
+      {renderWorkspace()}
     </Suspense>
   </>;
 }
