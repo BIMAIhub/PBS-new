@@ -1,0 +1,287 @@
+/* PBS Roles, Google Auth, Leaderboard, Support Tickets & Activity Dashboard */
+.pbs-google-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0 12px;
+  color: #5d7386;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.pbs-google-divider::before,
+.pbs-google-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: #cdd9e4;
+}
+
+.pbs-google-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  border: 1.5px solid #c7d5e2;
+  background: #ffffff;
+  color: #0a1d30;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.pbs-google-btn:hover {
+  border-color: #176bb7;
+  background: #f5f9fd;
+  box-shadow: 0 3px 10px rgb(23 107 183 / 0.1);
+}
+
+/* Top 5 Student Leaderboard */
+.pbs-leaderboard-card {
+  display: grid;
+  gap: 14px;
+  padding: 20px;
+  border-radius: 18px;
+  background: linear-gradient(145deg, #0a1d30 0%, #113254 100%);
+  border: 1px solid rgb(212 169 77 / 0.45);
+  color: #f4f7fa;
+}
+
+.pbs-leaderboard-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pbs-leaderboard-head h3 {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 18px;
+  color: #f4f7fa;
+}
+
+.pbs-leaderboard-head h3 svg {
+  color: #d4a94d;
+}
+
+.pbs-leaderboard-me {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgb(212 169 77 / 0.18);
+  border: 1px solid #d4a94d;
+  color: #f3d58a;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.pbs-leaderboard-rows {
+  display: grid;
+  gap: 8px;
+}
+
+.pbs-rank-row {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.06);
+  border: 1px solid rgb(255 255 255 / 0.1);
+}
+
+.pbs-rank-row.is-me {
+  background: rgb(23 107 183 / 0.32);
+  border-color: #d4a94d;
+}
+
+.pbs-rank-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  font-weight: 800;
+  font-size: 14px;
+  background: rgb(255 255 255 / 0.12);
+  color: #f4f7fa;
+}
+
+.pbs-rank-row:nth-child(1) .pbs-rank-badge {
+  background: #d4a94d;
+  color: #0a1d30;
+}
+
+.pbs-rank-row:nth-child(2) .pbs-rank-badge {
+  background: #cfdbe6;
+  color: #0a1d30;
+}
+
+.pbs-rank-row:nth-child(3) .pbs-rank-badge {
+  background: #c98a5b;
+  color: #0a1d30;
+}
+
+.pbs-rank-meta {
+  min-width: 0;
+}
+
+.pbs-rank-meta strong {
+  display: block;
+  font-size: 14px;
+  color: #ffffff;
+}
+
+.pbs-rank-meta small {
+  display: block;
+  font-size: 11.5px;
+  color: #b7cadb;
+  margin-top: 2px;
+}
+
+.pbs-rank-score {
+  text-align: right;
+  font-size: 15px;
+  font-weight: 800;
+  color: #f2cf7e;
+  white-space: nowrap;
+}
+
+/* Tickets & Q&A Threads */
+.pbs-ticket-card {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid #d7c79f;
+  background: #fffdf7;
+}
+
+.pbs-ticket-thread {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #f4f7fa;
+  border: 1px solid #dce6ef;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.pbs-ticket-msg {
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid #d9e4ee;
+}
+
+.pbs-ticket-msg.is-staff {
+  background: #edf5fd;
+  border-color: #b8d5f0;
+}
+
+.pbs-ticket-msg-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+
+.pbs-ticket-msg-body {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  color: #162e45;
+}
+
+.pbs-category-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: #efe7d5;
+  color: #0a1d30;
+  border: 1px solid #d4a94d88;
+}
+
+.pbs-assignment-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.pbs-assignment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #eaf3fb;
+  color: #0f3f70;
+  border: 1px solid #c3dcf2;
+}
+
+.pbs-calendar-card {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid #d7c79f;
+  background: #fffdf7;
+}
+
+.pbs-topic-box {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #efe7d5;
+  border-left: 3px solid #d4a94d;
+  font-size: 13px;
+  color: #0a1d30;
+}
+
+.pbs-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.pbs-kpi-tile {
+  padding: 14px;
+  border-radius: 12px;
+  background: #f5f8fb;
+  border: 1px solid #d7e3ee;
+}
+
+.pbs-kpi-tile strong {
+  display: block;
+  font-size: 22px;
+  color: #176bb7;
+}
+
+.pbs-kpi-tile span {
+  font-size: 12.5px;
+  color: #425b70;
+}
