@@ -253,8 +253,10 @@ export function mountShowcaseFeedback(
 
   app.post('/api/admin/leads/bulk-delete', route(async (req, res) => {
     const admin = await requireAccount(db, req, 'admin');
-    const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : [];
-    const ids = [...new Set(rawIds.filter((v: unknown): v is string => typeof v === 'string' && v.trim().length > 0))].slice(0, 200);
+    const rawIds: unknown[] = Array.isArray(req.body?.ids) ? req.body.ids : [];
+    const ids: string[] = Array.from(
+      new Set<string>(rawIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0))
+    ).slice(0, 200);
     if (!ids.length) throw badRequest('Select at least one lead to delete.');
     let removed = 0;
     await transaction(db, async (tx) => {
@@ -461,6 +463,7 @@ export function mountShowcaseFeedback(
     await ensureHostedVideoColumn(db);
     const existing = await db.prepare('SELECT * FROM past_student_feedback WHERE id = ?').get(req.params.id);
     if (!existing) throw notFound('This feedback entry is unavailable.');
+    const feedbackId = String(existing.id);
 
     const status = field(req.body?.status ?? existing.status, 'status', 20);
     if (!['pending', 'approved', 'rejected'].includes(status)) throw badRequest('Choose pending, approved, or rejected.');
@@ -491,11 +494,11 @@ export function mountShowcaseFeedback(
 
     await transaction(db, async (tx) => {
       if (featuredVideo) {
-        const count = Number((await tx.prepare("SELECT COUNT(*) AS n FROM past_student_feedback WHERE id <> ? AND status = 'approved' AND featured_video = 1 AND (hosted_video_url <> '' OR video_url <> '')").get(existing.id))?.n || 0);
+        const count = Number((await tx.prepare("SELECT COUNT(*) AS n FROM past_student_feedback WHERE id <> ? AND status = 'approved' AND featured_video = 1 AND (hosted_video_url <> '' OR video_url <> '')").get(feedbackId))?.n || 0);
         if (count >= 5) throw conflict('Maximum 5 portrait student videos can be featured on Explore Courses. Unselect another video first.');
       }
       if (featuredBrochure) {
-        const count = Number((await tx.prepare("SELECT COUNT(*) AS n FROM past_student_feedback WHERE id <> ? AND status = 'approved' AND featured_brochure = 1 AND text_feedback <> ''").get(existing.id))?.n || 0);
+        const count = Number((await tx.prepare("SELECT COUNT(*) AS n FROM past_student_feedback WHERE id <> ? AND status = 'approved' AND featured_brochure = 1 AND text_feedback <> ''").get(feedbackId))?.n || 0);
         if (count >= 5) throw conflict('Maximum 5 text feedbacks can be featured in the Brochure PDF. Unselect another review first.');
       }
       await tx
@@ -511,9 +514,9 @@ export function mountShowcaseFeedback(
           Number(placed), company, roleTitle, placedAt, rating,
           textFeedback, videoUrl, hostedVideoUrl, photo, status,
           Number(showOnExplore), Number(featuredVideo), Number(featuredBrochure), displayOrder,
-          admin.id, stamp, stamp, existing.id
+          admin.id, stamp, stamp, feedbackId
         );
-      await audit(tx, admin.id, 'Updated past student feedback', String(existing.id), `${studentName} · ${status}`);
+      await audit(tx, admin.id, 'Updated past student feedback', feedbackId, `${studentName} · ${status}`);
     });
 
     res.json({ updated: true });
@@ -523,9 +526,10 @@ export function mountShowcaseFeedback(
     const admin = await requireAccount(db, req, 'admin');
     const existing = await db.prepare('SELECT id, student_name FROM past_student_feedback WHERE id = ?').get(req.params.id);
     if (!existing) throw notFound('This feedback entry is unavailable.');
+    const feedbackId = String(existing.id);
     await transaction(db, async (tx) => {
-      await tx.prepare('DELETE FROM past_student_feedback WHERE id = ?').run(existing.id);
-      await audit(tx, admin.id, 'Deleted past student feedback', String(existing.id), String(existing.student_name));
+      await tx.prepare('DELETE FROM past_student_feedback WHERE id = ?').run(feedbackId);
+      await audit(tx, admin.id, 'Deleted past student feedback', feedbackId, String(existing.student_name));
     });
     res.status(204).end();
   }));

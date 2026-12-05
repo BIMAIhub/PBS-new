@@ -151,7 +151,22 @@ async function loadTickets(db: Database, filter: { studentId?: string; courseIds
 
   const threads = await fetchTicketThreads(db, filtered.map((r) => String(r.id)));
   return filtered.map((r) => ({
-    ...r,
+    id: String(r.id),
+    studentId: String(r.studentId),
+    studentName: String(r.studentName),
+    studentEmail: String(r.studentEmail),
+    courseId: String(r.courseId || ''),
+    courseTitle: String(r.courseTitle || ''),
+    category: String(r.category),
+    subject: String(r.subject),
+    description: String(r.description),
+    status: String(r.status),
+    assignedTo: String(r.assignedTo || ''),
+    resolvedBy: String(r.resolvedBy || ''),
+    resolvedByName: String(r.resolvedByName || ''),
+    resolvedAt: String(r.resolvedAt || ''),
+    createdAt: String(r.createdAt),
+    updatedAt: String(r.updatedAt),
     messages: threads.get(String(r.id)) || [],
   }));
 }
@@ -269,6 +284,7 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
       .get(req.params.id);
     if (!existing) throw notFound('This administrator or staff member is unavailable.');
 
+    const staffId = String(existing.id);
     const name = field(req.body?.name, 'full name', 120);
     const phone = phoneNumber(req.body?.phone);
     const staffRole = field(req.body?.staffRole || existing.staffRole, 'role', 20);
@@ -276,7 +292,7 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
       throw badRequest('Choose Administrator, Instructor, or Coordinator.');
     }
     const active = req.body?.active !== false;
-    if (String(existing.id) === admin.id && (!active || staffRole !== 'admin')) {
+    if (staffId === admin.id && (!active || staffRole !== 'admin')) {
       throw conflict('You cannot deactivate or downgrade your own signed-in administrator account.');
     }
     const assignments = staffRole === 'admin' ? [] : await validateAssignments(db, req.body?.assignments || []);
@@ -289,36 +305,36 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
             WHERE a.role = 'admin' AND a.id <> ?
               AND NOT EXISTS (SELECT 1 FROM staff_roles sr WHERE sr.account_id = a.id)
               AND COALESCE((SELECT status FROM account_controls ac WHERE ac.account_id = a.id), 'active') = 'active'`)
-          .get(existing.id);
+          .get(staffId);
         if (Number(otherActive?.n || 0) < 1) {
           throw conflict('Keep at least one active full Administrator account.');
         }
       }
-      await tx.prepare('UPDATE accounts SET name = ?, phone = ? WHERE id = ?').run(name, phone, existing.id);
+      await tx.prepare('UPDATE accounts SET name = ?, phone = ? WHERE id = ?').run(name, phone, staffId);
       if (staffRole === 'admin') {
-        await tx.prepare('DELETE FROM staff_roles WHERE account_id = ?').run(existing.id);
-        await tx.prepare('DELETE FROM staff_assignments WHERE account_id = ?').run(existing.id);
+        await tx.prepare('DELETE FROM staff_roles WHERE account_id = ?').run(staffId);
+        await tx.prepare('DELETE FROM staff_assignments WHERE account_id = ?').run(staffId);
       } else {
         await tx
           .prepare(`INSERT INTO staff_roles (account_id, staff_role, assigned_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(account_id) DO UPDATE SET staff_role = excluded.staff_role, updated_at = excluded.updated_at`)
-          .run(existing.id, staffRole, admin.id, stamp, stamp);
-        await tx.prepare('DELETE FROM staff_assignments WHERE account_id = ?').run(existing.id);
+          .run(staffId, staffRole, admin.id, stamp, stamp);
+        await tx.prepare('DELETE FROM staff_assignments WHERE account_id = ?').run(staffId);
         for (const item of assignments) {
           await tx
             .prepare('INSERT OR IGNORE INTO staff_assignments (id, account_id, course_id, batch_id, assigned_at) VALUES (?, ?, ?, ?, ?)')
-            .run(makeId(), existing.id, item.courseId, item.batchId, stamp);
+            .run(makeId(), staffId, item.courseId, item.batchId, stamp);
         }
       }
       await tx
         .prepare(`INSERT INTO account_controls (account_id, status, reason, updated_at) VALUES (?, ?, ?, ?)
           ON CONFLICT(account_id) DO UPDATE SET status = excluded.status, reason = excluded.reason, updated_at = excluded.updated_at`)
-        .run(existing.id, active ? 'active' : 'inactive', active ? '' : 'Deactivated by administrator', stamp);
-      if (!active) await tx.prepare('DELETE FROM sessions WHERE account_id = ?').run(existing.id);
-      await audit(tx, admin.id, `Updated ${staffRole}`, String(existing.id), `${name} · ${active ? 'active' : 'inactive'}${staffRole === 'admin' ? '' : ` · ${assignments.length} assignments`}`);
+        .run(staffId, active ? 'active' : 'inactive', active ? '' : 'Deactivated by administrator', stamp);
+      if (!active) await tx.prepare('DELETE FROM sessions WHERE account_id = ?').run(staffId);
+      await audit(tx, admin.id, `Updated ${staffRole}`, staffId, `${name} · ${active ? 'active' : 'inactive'}${staffRole === 'admin' ? '' : ` · ${assignments.length} assignments`}`);
     });
 
-    res.json({ updated: true, assignments: staffRole === 'admin' ? [] : await staffAssignmentsFor(db, String(existing.id)) });
+    res.json({ updated: true, assignments: staffRole === 'admin' ? [] : await staffAssignmentsFor(db, staffId) });
   }));
 
   app.post('/api/admin/staff/:id/reset-password', route(async (req, res) => {
@@ -327,13 +343,14 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
       .prepare("SELECT a.id, a.name, a.email FROM accounts a WHERE a.id = ? AND a.role = 'admin'")
       .get(req.params.id);
     if (!existing) throw notFound('This administrator or staff member is unavailable.');
-    if (String(existing.id) === admin.id) throw conflict('Use Change password in your account menu to update your own password.');
+    const staffId = String(existing.id);
+    if (staffId === admin.id) throw conflict('Use Change password in your account menu to update your own password.');
     const tempPass = temporaryPassword();
     const hash = await hashPassword(tempPass);
     await transaction(db, async (tx) => {
-      await tx.prepare('UPDATE accounts SET password_hash = ?, must_change = 1 WHERE id = ?').run(hash, existing.id);
-      await tx.prepare('DELETE FROM sessions WHERE account_id = ?').run(existing.id);
-      await audit(tx, admin.id, 'Admin/staff password reset', String(existing.id), String(existing.email));
+      await tx.prepare('UPDATE accounts SET password_hash = ?, must_change = 1 WHERE id = ?').run(hash, staffId);
+      await tx.prepare('DELETE FROM sessions WHERE account_id = ?').run(staffId);
+      await audit(tx, admin.id, 'Admin/staff password reset', staffId, String(existing.email));
     });
     res.json({ temporaryPassword: tempPass, email: existing.email });
   }));
@@ -431,7 +448,7 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
       rawSessions.map(async (s) => {
         const sBatches = await db
           .prepare(`SELECT cb.batch_id AS id, b.name FROM live_class_batches cb JOIN course_batches b ON b.id = cb.batch_id WHERE cb.class_id = ?`)
-          .all(s.id);
+          .all(String(s.id));
         return {
           ...s,
           published: Boolean(s.published),
@@ -492,13 +509,14 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
     const title = field(req.body?.title, 'module title', 160);
     const mod = await db.prepare('SELECT id FROM modules WHERE id = ? AND course_id = ?').get(req.params.moduleId, req.params.courseId);
     if (!mod) throw notFound('This module is unavailable.');
-    await db.prepare('UPDATE modules SET title = ? WHERE id = ?').run(title, mod.id);
+    const modId = String(mod.id);
+    await db.prepare('UPDATE modules SET title = ? WHERE id = ?').run(title, modId);
     await recordActivity(db, {
       actorId: staff.id, actorName: staff.name, actorRole: staff.staffRole,
-      eventType: 'module_edit', courseId: req.params.courseId, targetId: String(mod.id),
+      eventType: 'module_edit', courseId: req.params.courseId, targetId: modId,
       detail: `Renamed module: ${title}`, location: requestLocation(req),
     });
-    res.json({ id: mod.id, title });
+    res.json({ id: modId, title });
   }));
 
   app.delete('/api/instructor/courses/:courseId/modules/:moduleId', route(async (req, res) => {
@@ -506,15 +524,16 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
     await requireAssignedCourse(db, staff.id, staff.staffRole, req.params.courseId);
     const mod = await db.prepare('SELECT id, title FROM modules WHERE id = ? AND course_id = ?').get(req.params.moduleId, req.params.courseId);
     if (!mod) throw notFound('This module is unavailable.');
+    const modId = String(mod.id);
     await transaction(db, async (tx) => {
-      await tx.prepare("UPDATE learning_tasks SET module_id = '' WHERE module_id = ? AND course_id = ?").run(mod.id, req.params.courseId);
-      await tx.prepare('DELETE FROM module_releases WHERE module_id = ?').run(mod.id);
-      await tx.prepare('DELETE FROM modules WHERE id = ?').run(mod.id);
-      await audit(tx, staff.id, 'Instructor deleted module', String(mod.id), String(mod.title));
+      await tx.prepare("UPDATE learning_tasks SET module_id = '' WHERE module_id = ? AND course_id = ?").run(modId, req.params.courseId);
+      await tx.prepare('DELETE FROM module_releases WHERE module_id = ?').run(modId);
+      await tx.prepare('DELETE FROM modules WHERE id = ?').run(modId);
+      await audit(tx, staff.id, 'Instructor deleted module', modId, String(mod.title));
     });
     await recordActivity(db, {
       actorId: staff.id, actorName: staff.name, actorRole: staff.staffRole,
-      eventType: 'module_edit', courseId: req.params.courseId, targetId: String(mod.id),
+      eventType: 'module_edit', courseId: req.params.courseId, targetId: modId,
       detail: `Deleted module: ${mod.title}`, location: requestLocation(req),
     });
     res.status(204).end();
@@ -525,6 +544,7 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
     await requireAssignedCourse(db, staff.id, staff.staffRole, req.params.courseId);
     const mod = await db.prepare('SELECT id FROM modules WHERE id = ? AND course_id = ?').get(req.params.moduleId, req.params.courseId);
     if (!mod) throw notFound('This module is unavailable.');
+    const modId = String(mod.id);
 
     const title = field(req.body?.title, 'lesson title', 160);
     const duration = field(req.body?.duration, 'duration', 40, false);
@@ -538,7 +558,7 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
     const id = replaceId || makeId();
     await transaction(db, async (tx) => {
       if (replaceId) {
-        const existing = await tx.prepare('SELECT id, source_url FROM lessons WHERE id = ? AND module_id = ?').get(replaceId, mod.id);
+        const existing = await tx.prepare('SELECT id, source_url FROM lessons WHERE id = ? AND module_id = ?').get(replaceId, modId);
         if (!existing) throw notFound('This video lesson is unavailable.');
         await tx
           .prepare('UPDATE lessons SET title = ?, duration = ?, description = ?, source_url = ? WHERE id = ?')
@@ -547,7 +567,7 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
         await tx
           .prepare(`INSERT INTO lessons (id, module_id, title, duration, description, source_url, file_name, content_type, position)
             SELECT ?, ?, ?, ?, ?, ?, '', '', COALESCE(MAX(position), 0) + 1 FROM lessons WHERE module_id = ?`)
-          .run(id, mod.id, title, duration, description, rawUrl, mod.id);
+          .run(id, modId, title, duration, description, rawUrl, modId);
       }
       await audit(tx, staff.id, replaceId ? 'Instructor updated video' : 'Instructor added video', id, title);
     });
@@ -566,14 +586,15 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
       .prepare('SELECT l.id, l.title FROM lessons l JOIN modules m ON m.id = l.module_id WHERE l.id = ? AND m.course_id = ?')
       .get(req.params.lessonId, req.params.courseId);
     if (!lesson) throw notFound('This lesson is unavailable.');
+    const lessonId = String(lesson.id);
     await transaction(db, async (tx) => {
-      await tx.prepare('DELETE FROM lesson_releases WHERE lesson_id = ?').run(lesson.id);
-      await tx.prepare('DELETE FROM lessons WHERE id = ?').run(lesson.id);
-      await audit(tx, staff.id, 'Instructor removed video', String(lesson.id), String(lesson.title));
+      await tx.prepare('DELETE FROM lesson_releases WHERE lesson_id = ?').run(lessonId);
+      await tx.prepare('DELETE FROM lessons WHERE id = ?').run(lessonId);
+      await audit(tx, staff.id, 'Instructor removed video', lessonId, String(lesson.title));
     });
     await recordActivity(db, {
       actorId: staff.id, actorName: staff.name, actorRole: staff.staffRole,
-      eventType: 'video_edit', courseId: req.params.courseId, targetId: String(lesson.id),
+      eventType: 'video_edit', courseId: req.params.courseId, targetId: lessonId,
       detail: `Removed video: ${lesson.title}`, location: requestLocation(req),
     });
     res.status(204).end();
@@ -614,10 +635,11 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
     await requireAssignedCourse(db, staff.id, staff.staffRole, req.params.courseId);
     const existing = await db.prepare('SELECT id, title FROM learning_resources WHERE id = ? AND course_id = ?').get(req.params.resourceId, req.params.courseId);
     if (!existing) throw notFound('This practice resource is unavailable.');
-    await db.prepare('DELETE FROM learning_resources WHERE id = ?').run(existing.id);
+    const resourceId = String(existing.id);
+    await db.prepare('DELETE FROM learning_resources WHERE id = ?').run(resourceId);
     await recordActivity(db, {
       actorId: staff.id, actorName: staff.name, actorRole: staff.staffRole,
-      eventType: 'module_edit', courseId: req.params.courseId, targetId: String(existing.id),
+      eventType: 'module_edit', courseId: req.params.courseId, targetId: resourceId,
       detail: `Removed practice file: ${existing.title}`, location: requestLocation(req),
     });
     res.status(204).end();
@@ -627,6 +649,7 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
     const staff = await requireStaff(db, req, ['instructor', 'admin']);
     const session = await db.prepare('SELECT id, course_id, title FROM live_classes WHERE id = ?').get(req.params.classId);
     if (!session) throw notFound('This live session is unavailable.');
+    const sessionId = String(session.id);
     await requireAssignedCourse(db, staff.id, staff.staffRole, String(session.course_id));
     const topic = field(req.body?.topic, 'discussion topic', 300);
     const notes = field(req.body?.notes, 'session agenda notes', 2000, false);
@@ -634,29 +657,30 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
     await db
       .prepare(`INSERT INTO live_session_topics (class_id, topic, notes, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(class_id) DO UPDATE SET topic = excluded.topic, notes = excluded.notes, updated_by = excluded.updated_by, updated_at = excluded.updated_at`)
-      .run(session.id, topic, notes, staff.id, stamp);
+      .run(sessionId, topic, notes, staff.id, stamp);
     await recordActivity(db, {
       actorId: staff.id, actorName: staff.name, actorRole: staff.staffRole,
-      eventType: 'topic_updated', courseId: String(session.course_id), targetId: String(session.id),
+      eventType: 'topic_updated', courseId: String(session.course_id), targetId: sessionId,
       detail: `Updated live session topic for "${session.title}": ${topic}`, location: requestLocation(req),
     });
-    res.json({ classId: session.id, topic, notes, updatedAt: stamp });
+    res.json({ classId: sessionId, topic, notes, updatedAt: stamp });
   }));
 
   app.post('/api/instructor/live-classes/:classId/checkin', route(async (req, res) => {
     const staff = await requireStaff(db, req, ['instructor', 'admin']);
     const session = await db.prepare('SELECT id, course_id, title FROM live_classes WHERE id = ?').get(req.params.classId);
     if (!session) throw notFound('This live session is unavailable.');
+    const sessionId = String(session.id);
     await requireAssignedCourse(db, staff.id, staff.staffRole, String(session.course_id));
     const note = field(req.body?.note, 'attendance note', 400, false);
     const stamp = now();
     await db
       .prepare(`INSERT INTO instructor_session_attendance (class_id, instructor_id, checked_in_at, note) VALUES (?, ?, ?, ?)
         ON CONFLICT(class_id, instructor_id) DO UPDATE SET checked_in_at = excluded.checked_in_at, note = excluded.note`)
-      .run(session.id, staff.id, stamp, note);
+      .run(sessionId, staff.id, stamp, note);
     await recordActivity(db, {
       actorId: staff.id, actorName: staff.name, actorRole: staff.staffRole,
-      eventType: 'live_checkin', courseId: String(session.course_id), targetId: String(session.id),
+      eventType: 'live_checkin', courseId: String(session.course_id), targetId: sessionId,
       detail: `Instructor checked in for live session "${session.title}"${note ? ` · ${note}` : ''}`, location: requestLocation(req),
     });
     res.json({ checkedInAt: stamp });
@@ -700,6 +724,7 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
 
     const instructorsByCourse: Record<string, { id: string; name: string; email: string }[]> = {};
     for (const c of courses) {
+      const cid = String(c.id);
       const rows = await db
         .prepare(`SELECT DISTINCT a.id, a.name, a.email
           FROM staff_assignments sa
@@ -708,8 +733,8 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
           WHERE sa.course_id = ?
             AND NOT EXISTS (SELECT 1 FROM account_controls ac WHERE ac.account_id = a.id AND ac.status <> 'active')
           ORDER BY a.name`)
-        .all(c.id);
-      instructorsByCourse[String(c.id)] = rows.map((r) => ({ id: String(r.id), name: String(r.name), email: String(r.email) }));
+        .all(cid);
+      instructorsByCourse[cid] = rows.map((r) => ({ id: String(r.id), name: String(r.name), email: String(r.email) }));
     }
 
     const messages = await db
@@ -1067,13 +1092,14 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
     const staff = await requireStaff(db, req, ['coordinator', 'admin']);
     const quiz = await db.prepare('SELECT id, course_id FROM learning_quizzes WHERE id = ?').get(req.params.id);
     if (!quiz) throw notFound('This test is unavailable.');
+    const quizId = String(quiz.id);
     await requireAssignedCourse(db, staff.id, staff.staffRole, String(quiz.course_id));
     const rows = await db
       .prepare(`SELECT qa.id, qa.status, qa.score, qa.passed, qa.started_at AS startedAt, qa.submitted_at AS submittedAt,
         qa.feedback, a.name, a.email
         FROM quiz_attempts qa JOIN accounts a ON a.id = qa.account_id
         WHERE qa.quiz_id = ? ORDER BY qa.started_at DESC`)
-      .all(quiz.id);
+      .all(quizId);
     res.json({ attempts: rows.map((r) => ({ ...r, passed: r.passed === null ? null : Boolean(r.passed) })) });
   }));
 
@@ -1083,12 +1109,13 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
       .prepare('SELECT qa.id, q.course_id FROM quiz_attempts qa JOIN learning_quizzes q ON q.id = qa.quiz_id WHERE qa.id = ?')
       .get(req.params.id);
     if (!row) throw notFound('This attempt is unavailable.');
+    const attemptId = String(row.id);
     await requireAssignedCourse(db, staff.id, staff.staffRole, String(row.course_id));
     const feedback = field(req.body?.feedback, 'test feedback', 4000, false);
-    await db.prepare("UPDATE quiz_attempts SET feedback = ?, updated_at = ? WHERE id = ? AND status = 'submitted'").run(feedback, now(), row.id);
+    await db.prepare("UPDATE quiz_attempts SET feedback = ?, updated_at = ? WHERE id = ? AND status = 'submitted'").run(feedback, now(), attemptId);
     await recordActivity(db, {
       actorId: staff.id, actorName: staff.name, actorRole: staff.staffRole,
-      eventType: 'mcq_saved', courseId: String(row.course_id), targetId: String(row.id),
+      eventType: 'mcq_saved', courseId: String(row.course_id), targetId: attemptId,
       detail: 'Reviewed student MCQ attempt & added feedback', location: requestLocation(req),
     });
     res.status(204).end();
@@ -1098,12 +1125,13 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
     const staff = await requireStaff(db, req, ['coordinator', 'admin']);
     const row = await db.prepare('SELECT id, course_id, account_id FROM assignments WHERE id = ?').get(req.params.id);
     if (!row) throw notFound('This project submission is unavailable.');
+    const assignmentId = String(row.id);
     await requireAssignedCourse(db, staff.id, staff.staffRole, String(row.course_id));
     const feedback = field(req.body?.feedback, 'feedback', 4000);
-    await db.prepare('UPDATE assignments SET feedback = ?, reviewed_at = ? WHERE id = ?').run(feedback, now(), row.id);
+    await db.prepare('UPDATE assignments SET feedback = ?, reviewed_at = ? WHERE id = ?').run(feedback, now(), assignmentId);
     await recordActivity(db, {
       actorId: staff.id, actorName: staff.name, actorRole: staff.staffRole,
-      eventType: 'mcq_saved', courseId: String(row.course_id), targetId: String(row.id),
+      eventType: 'mcq_saved', courseId: String(row.course_id), targetId: assignmentId,
       detail: 'Reviewed student project submission', location: requestLocation(req),
     });
     res.status(204).end();
@@ -1150,18 +1178,19 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
     const student = await requireAccount(db, req, 'student');
     const ticket = await db.prepare('SELECT id, course_id, status FROM support_tickets WHERE id = ? AND student_id = ?').get(req.params.id, student.id);
     if (!ticket) throw notFound('This support ticket is unavailable.');
+    const ticketId = String(ticket.id);
     const body = field(req.body?.body, 'reply', 2500);
     const stamp = now();
     await transaction(db, async (tx) => {
       await tx
         .prepare('INSERT INTO support_ticket_messages (id, ticket_id, sender_id, sender_role, body, created_at) VALUES (?, ?, ?, \'student\', ?, ?)')
-        .run(makeId(), ticket.id, student.id, body, stamp);
+        .run(makeId(), ticketId, student.id, body, stamp);
       const nextStatus = ticket.status === 'resolved' ? 'open' : String(ticket.status);
-      await tx.prepare('UPDATE support_tickets SET status = ?, updated_at = ? WHERE id = ?').run(nextStatus, stamp, ticket.id);
+      await tx.prepare('UPDATE support_tickets SET status = ?, updated_at = ? WHERE id = ?').run(nextStatus, stamp, ticketId);
     });
     await recordActivity(db, {
       actorId: student.id, actorName: student.name, actorRole: 'student',
-      eventType: 'ticket_reply', courseId: String(ticket.course_id || ''), targetId: String(ticket.id),
+      eventType: 'ticket_reply', courseId: String(ticket.course_id || ''), targetId: ticketId,
       detail: 'Student replied on support ticket', location: requestLocation(req),
     });
     res.status(201).json({ createdAt: stamp });
@@ -1184,20 +1213,21 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
     const staff = await requireStaff(db, req, ['coordinator', 'admin']);
     const ticket = await db.prepare('SELECT id, student_id, course_id, subject, status FROM support_tickets WHERE id = ?').get(req.params.id);
     if (!ticket) throw notFound('This support ticket is unavailable.');
+    const ticketId = String(ticket.id);
     if (ticket.course_id) await requireAssignedCourse(db, staff.id, staff.staffRole, String(ticket.course_id));
     const body = field(req.body?.body, 'reply', 2500);
     const stamp = now();
     await transaction(db, async (tx) => {
       await tx
         .prepare('INSERT INTO support_ticket_messages (id, ticket_id, sender_id, sender_role, body, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(makeId(), ticket.id, staff.id, staff.staffRole === 'admin' ? 'admin' : 'coordinator', body, stamp);
+        .run(makeId(), ticketId, staff.id, staff.staffRole === 'admin' ? 'admin' : 'coordinator', body, stamp);
       const nextStatus = ticket.status === 'open' ? 'in_progress' : String(ticket.status);
-      await tx.prepare('UPDATE support_tickets SET status = ?, assigned_to = ?, updated_at = ? WHERE id = ?').run(nextStatus, staff.id, stamp, ticket.id);
+      await tx.prepare('UPDATE support_tickets SET status = ?, assigned_to = ?, updated_at = ? WHERE id = ?').run(nextStatus, staff.id, stamp, ticketId);
       await notifyAccount(tx, String(ticket.student_id), `Update on ticket: ${ticket.subject}`, body.slice(0, 180), 'ticket', 'tickets');
     });
     await recordActivity(db, {
       actorId: staff.id, actorName: staff.name, actorRole: staff.staffRole,
-      eventType: 'ticket_reply', courseId: String(ticket.course_id || ''), targetId: String(ticket.id),
+      eventType: 'ticket_reply', courseId: String(ticket.course_id || ''), targetId: ticketId,
       detail: `Replied on ticket "${ticket.subject}"`, location: requestLocation(req),
     });
     res.status(201).json({ createdAt: stamp });
@@ -1207,6 +1237,7 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
     const staff = await requireStaff(db, req, ['coordinator', 'admin']);
     const ticket = await db.prepare('SELECT id, student_id, course_id, subject FROM support_tickets WHERE id = ?').get(req.params.id);
     if (!ticket) throw notFound('This support ticket is unavailable.');
+    const ticketId = String(ticket.id);
     if (ticket.course_id) await requireAssignedCourse(db, staff.id, staff.staffRole, String(ticket.course_id));
     const status = field(req.body?.status, 'ticket status', 20);
     if (!['open', 'in_progress', 'resolved'].includes(status)) throw badRequest('Choose Open, In Progress, or Resolved.');
@@ -1215,13 +1246,13 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
       await tx
         .prepare(`UPDATE support_tickets SET status = ?, resolved_by = CASE WHEN ? = 'resolved' THEN ? ELSE '' END,
           resolved_at = CASE WHEN ? = 'resolved' THEN ? ELSE '' END, updated_at = ? WHERE id = ?`)
-        .run(status, status, staff.id, status, stamp, stamp, ticket.id);
+        .run(status, status, staff.id, status, stamp, stamp, ticketId);
       await notifyAccount(tx, String(ticket.student_id), `Ticket ${status.replace('_', ' ')}: ${ticket.subject}`, `Your support ticket status is now ${status.replace('_', ' ')}.`, 'ticket', 'tickets');
     });
     await recordActivity(db, {
       actorId: staff.id, actorName: staff.name, actorRole: staff.staffRole,
       eventType: status === 'resolved' ? 'ticket_resolved' : 'ticket_reply',
-      courseId: String(ticket.course_id || ''), targetId: String(ticket.id),
+      courseId: String(ticket.course_id || ''), targetId: ticketId,
       detail: `Marked ticket "${ticket.subject}" as ${status}`, location: requestLocation(req),
     });
     res.json({ status, updatedAt: stamp });
