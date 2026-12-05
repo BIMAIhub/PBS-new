@@ -38,6 +38,7 @@ import { BrandingAdmin } from './BrandingAdmin';
 import { LiveClassesAdmin } from './LiveClassesAdmin';
 import { StaffManager } from './StaffManager';
 import { AdminActivityMonitor } from './AdminActivity';
+import { LeadDeletePanel, PastFeedbackAdmin } from './PastFeedback';
 import { resolveCourseCover } from './course-covers';
 import type { AdminAcademyData } from './academy-types';
 import type { Account, AdminWorkspaceData, Assignment, Course, CourseResource, Enrollment, Lesson, Module, Receipt, StudentRecord } from './types';
@@ -272,6 +273,7 @@ export function AdminWorkspace({ account, onAccount, onSignOut }: {
   const [dialog, setDialog] = useState<Dialog>();
   const [notice, setNotice] = useState('');
   const [liveCourse, setLiveCourse] = useState(''), [createLive, setCreateLive] = useState(false);
+  const [leadRefreshKey, setLeadRefreshKey] = useState(0);
   const { data, error, refresh } = useApiResource<AdminWorkspaceData>('/admin/workspace');
   const academy = useApiResource<AdminAcademyData>('/admin/academy');
   async function refreshAll() { await Promise.all([refresh(), academy.refresh()]); }
@@ -305,6 +307,7 @@ export function AdminWorkspace({ account, onAccount, onSignOut }: {
       searchActions={[
         { label: 'Add instructor / coordinator', icon: UserCog, run: () => navigate('staff') },
         { label: 'Activity, attendance & tickets', icon: LifeBuoy, run: () => navigate('activity-monitor') },
+        { label: 'Past student feedback & Top 5', icon: MessageSquare, run: () => navigate('course-feedback') },
         { label: 'Create course', icon: Plus, run: () => show({ kind: 'course' }) },
         { label: 'Enroll student', icon: Users, run: () => data?.courses.length ? show({ kind: 'enroll' }) : navigate('courses') },
       ]}
@@ -322,7 +325,16 @@ export function AdminWorkspace({ account, onAccount, onSignOut }: {
       {data && page === 'overview' && <AdminOverview data={data} academy={academy.data} navigate={navigate} onEnroll={() => data.courses.length ? show({ kind: 'enroll' }) : show({ kind: 'course' })} />}
       {page === 'staff' && <StaffManager />}
       {page === 'activity-monitor' && <AdminActivityMonitor />}
-      {data && page === 'leads' && <LeadsAdmin onCampaign={()=>{setMailAudience('leads');navigate('mail');}} onEnroll={lead=>show({kind:'enroll',courseId:lead.courseId,student:data.students.find(s=>s.email.toLowerCase()===lead.email.toLowerCase()),lead})}/>}
+      {data && page === 'leads' && (
+        <div className="pbs-live-stack">
+          <LeadsAdmin
+            key={leadRefreshKey}
+            onCampaign={()=>{setMailAudience('leads');navigate('mail');}}
+            onEnroll={lead=>show({kind:'enroll',courseId:lead.courseId,student:data.students.find(s=>s.email.toLowerCase()===lead.email.toLowerCase()),lead})}
+          />
+          <LeadDeletePanel onDeleted={() => { setLeadRefreshKey((k) => k + 1); void refreshAll(); }} />
+        </div>
+      )}
       {data && page === 'past-students' && <PastStudentsAdmin courses={data.courses} onChanged={refreshAll}/>}
       {data && page === 'resources' && <ResourceManager courses={data.courses} initialCourseId={resourceCourse}/>}
       {data && page === 'students' && <Roster data={data} open={show} onCreateCourse={() => show({ kind: 'course' })} />}
@@ -342,7 +354,7 @@ export function AdminWorkspace({ account, onAccount, onSignOut }: {
         <ReceiptList receipts={data.receipts} onOpen={showReceipt} />
       </div>}
       {data && academy.data && page === 'certificates' && <CertificateStudio courses={data.courses} records={academy.data.certificates} onSaved={refreshAll} />}
-      {page === 'course-feedback' && <AdminCourseFeedback />}
+      {page === 'course-feedback' && <div className="pbs-live-stack"><PastFeedbackAdmin /><AdminCourseFeedback /></div>}
       {data && page === 'integrations' && <Integrations courses={data.courses} enrollments={data.enrollments} onSaved={refreshAll} />}
       {academy.data && page === 'activity' && <ActivityLog events={academy.data.events} />}
       {data && page === 'projects' && <Panel title="Project submissions">

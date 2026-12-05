@@ -10,6 +10,7 @@ import { clearPhoneNotifications, PublicMobileApp } from './live/MobileApp';
 
 const PublicExplore = lazy(() => import('./live/Explore').then(module => ({ default: module.PublicExplore })));
 const PublicPortfolio = lazy(() => import('./live/PublicPortfolio').then(module => ({ default: module.PublicPortfolioPage })));
+const PublicStudentFeedbackPage = lazy(() => import('./live/PastFeedback').then(module => ({ default: module.PublicStudentFeedbackPage })));
 const AdminWorkspace = lazy(() => import('./live/AdminWorkspace').then(module => ({ default: module.AdminWorkspace })));
 const InstructorWorkspace = lazy(() => import('./live/InstructorWorkspace').then(module => ({ default: module.InstructorWorkspace })));
 const CoordinatorWorkspace = lazy(() => import('./live/CoordinatorWorkspace').then(module => ({ default: module.CoordinatorWorkspace })));
@@ -79,9 +80,13 @@ function Portal() {
 }
 
 export default function App() {
-  if (window.location.pathname.replace(/\/$/, '') === '/app') return <PublicMobileApp />;
+  const cleanPath = window.location.pathname.replace(/\/$/, '');
+  if (cleanPath === '/app') return <PublicMobileApp />;
+  if (cleanPath === '/feedback' || cleanPath === '/share-feedback') {
+    return <Suspense fallback={<p className="pbs-route-loading" role="status">Opening feedback form…</p>}><PublicStudentFeedbackPage /></Suspense>;
+  }
   const courseId = window.location.pathname.match(/^\/courses\/([\w-]+)\/?$/)?.[1];
-  if (courseId || window.location.pathname === '/explore' || window.location.pathname === '/explore/') return <Suspense fallback={<p className="pbs-route-loading" role="status">Opening courses…</p>}><PublicExplore courseId={courseId} /></Suspense>;
+  if (courseId || cleanPath === '/explore') return <Suspense fallback={<p className="pbs-route-loading" role="status">Opening courses…</p>}><PublicExplore courseId={courseId} /></Suspense>;
   const certificateToken = window.location.pathname.match(/^\/verify\/certificate\/([\w-]+)$/)?.[1];
   if (certificateToken) return <PublicCertificate token={certificateToken} />;
   const id = portfolioId();
