@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { KeyRound, Plus, ShieldCheck, UserCog, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Check, Copy, KeyRound, Mail, MessageSquare, Plus, RefreshCw, Share2, ShieldCheck, UserCog, X } from 'lucide-react';
 import { PortalDialog } from '../components/student-dashboard/PortalUI';
 import { messageFrom, send } from './api';
 import { Button, DialogForm, Empty, Field, FormError, Input, Panel, Status, useApiResource, value } from './ui';
@@ -34,6 +34,13 @@ interface StaffData {
   staff: StaffMember[];
   courses: { id: string; title: string; category: string }[];
   batches: { id: string; courseId: string; name: string; status: string }[];
+  mailReady?: boolean;
+}
+
+interface ShareTarget {
+  member: StaffMember;
+  initialPassword?: string;
+  defaultReset?: boolean;
 }
 
 const ROLE_LABELS: Record<PortalRole, string> = {
@@ -51,20 +58,16 @@ function memberRoles(member: StaffMember): PortalRole[] {
 export function StaffManager() {
   const { data, error, refresh } = useApiResource<StaffData>('/admin/staff');
   const [editing, setEditing] = useState<{ member?: StaffMember; defaultRole: 'admin' | 'instructor' | 'coordinator' }>();
-  const [credentials, setCredentials] = useState<{ name: string; email: string; password: string; roles: string }>();
+  const [sharing, setSharing] = useState<ShareTarget>();
   const [notice, setNotice] = useState('');
   const [opError, setOpError] = useState('');
 
-  async function resetPassword(member: StaffMember) {
+  async function resetAndShare(member: StaffMember) {
     setOpError('');
     try {
       const res = await send<{ temporaryPassword: string; email: string }>(`/admin/staff/${member.id}/reset-password`, {});
-      setCredentials({
-        name: member.name,
-        email: res.email,
-        password: res.temporaryPassword,
-        roles: memberRoles(member).map((r) => ROLE_LABELS[r]).join(', '),
-      });
+      setSharing({ member, initialPassword: res.temporaryPassword, defaultReset: false });
+      setNotice(`Generated a new temporary password for ${member.name}. Share it below via Email, WhatsApp, or Copy.`);
     } catch (e) {
       setOpError(messageFrom(e));
     }
@@ -101,9 +104,10 @@ export function StaffManager() {
               <p className="pbs-muted" style={{ margin: '4px 0 0' }}>{member.email}{member.phone ? ` · ${member.phone}` : ''}</p>
             </div>
             <div className="pbs-actions">
+              <Button quiet onClick={() => setSharing({ member, defaultReset: false })}><Share2 size={15} /> Share access / update</Button>
               <Button quiet onClick={() => setEditing({ member, defaultRole: 'admin' })}><UserCog size={15} /> Edit roles</Button>
               {!member.isSelf && (
-                <Button quiet onClick={() => void resetPassword(member)}><KeyRound size={15} /> Reset password</Button>
+                <Button quiet onClick={() => void resetAndShare(member)}><KeyRound size={15} /> Reset &amp; share password</Button>
               )}
             </div>
           </article>
@@ -119,7 +123,7 @@ export function StaffManager() {
         }
       >
         <p className="pbs-muted">
-          Assign Instructor or Coordinator roles to any email — including existing Student or Admin emails (no duplicate-email conflict). Multi-role users can switch between Student, Coordinator, Instructor, and Admin workspaces directly from the top bar.
+          Assign Instructor or Coordinator roles to any email — including existing Student or Admin emails (no duplicate-email conflict). Share temporary passwords or custom updates via Email, WhatsApp, or Copy anytime.
         </p>
         {data && !data.staff.length && (
           <Empty title="No instructors or coordinators added yet">
@@ -150,9 +154,10 @@ export function StaffManager() {
               </div>
             </div>
             <div className="pbs-actions">
+              <Button quiet onClick={() => setSharing({ member, defaultReset: false })}><Share2 size={15} /> Share access / update</Button>
               <Button quiet onClick={() => setEditing({ member, defaultRole: member.staffRole })}><UserCog size={15} /> Edit &amp; assign</Button>
               {!member.isSelf && (
-                <Button quiet onClick={() => void resetPassword(member)}><KeyRound size={15} /> Reset password</Button>
+                <Button quiet onClick={() => void resetAndShare(member)}><KeyRound size={15} /> Reset &amp; share password</Button>
               )}
             </div>
           </article>
@@ -169,11 +174,11 @@ export function StaffManager() {
           onSaved={async (result) => {
             setEditing(undefined);
             await refresh();
-            if (result?.password) {
-              setCredentials({ name: result.name, email: result.email, password: result.password, roles: result.roles });
-              setNotice(`Created ${result.name} (${result.roles}).`);
-            } else if (result?.addedToExisting) {
-              setNotice(`Added role(s) (${result.roles}) to existing account ${result.email}. They can keep using their existing password / Email OTP and switch workspaces anytime.`);
+            if (result?.member) {
+              setSharing({ member: result.member, initialPassword: result.password, defaultReset: false });
+              setNotice(result.addedToExisting
+                ? `Added role(s) (${result.roles}) to existing account ${result.email}. You can share an update message below.`
+                : `Created ${result.name} (${result.roles}). Share temporary password below via Email, WhatsApp, or Copy.`);
             } else {
               setNotice('Account roles and course/batch assignments updated.');
             }
@@ -181,22 +186,193 @@ export function StaffManager() {
         />
       )}
 
-      {credentials && (
-        <PortalDialog title="Sign-in credentials" onClose={() => setCredentials(undefined)}>
-          <div className="pbs-live-stack">
-            <p>
-              Share these sign-in details with <strong>{credentials.name}</strong> ({credentials.roles}). They can sign in on the website using Password or Email OTP.
-            </p>
-            <Input label="Sign-in email" value={credentials.email} readOnly />
-            <Input label="Temporary password" value={credentials.password} readOnly />
-            <Input label="Portal link" value={window.location.origin} readOnly />
-            <div className="pbs-dialog-actions">
-              <Button onClick={() => setCredentials(undefined)}>Done</Button>
-            </div>
-          </div>
-        </PortalDialog>
+      {sharing && (
+        <StaffShareDialog
+          target={sharing}
+          mailReady={Boolean(data?.mailReady)}
+          onClose={() => setSharing(undefined)}
+          onSent={(msg) => setNotice(msg)}
+        />
       )}
     </div>
+  );
+}
+
+function StaffShareDialog({
+  target,
+  mailReady,
+  onClose,
+  onSent,
+}: {
+  target: ShareTarget;
+  mailReady: boolean;
+  onClose: () => void;
+  onSent: (msg: string) => void;
+}) {
+  const { member, initialPassword = '', defaultReset = false } = target;
+  const [tempPassword, setTempPassword] = useState(initialPassword);
+  const [customNote, setCustomNote] = useState('');
+  const [message, setMessage] = useState('');
+  const [whatsappUrl, setWhatsappUrl] = useState('');
+  const [loadingDraft, setLoadingDraft] = useState(false);
+  const [sendingEmail, setSendingEmail] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [statusMsg, setStatusMsg] = useState('');
+  const [err, setErr] = useState('');
+
+  async function buildDraft(options?: { resetPassword?: boolean; note?: string }) {
+    setLoadingDraft(true); setErr(''); setStatusMsg('');
+    try {
+      const res = await send<{
+        temporaryPassword: string;
+        message: string;
+        whatsappUrl: string;
+      }>(`/admin/staff/${member.id}/share-credentials`, {
+        resetPassword: options?.resetPassword === true,
+        temporaryPassword: options?.resetPassword ? '' : tempPassword,
+        customNote: options?.note !== undefined ? options.note : customNote,
+        sendEmail: false,
+      });
+      if (res.temporaryPassword) setTempPassword(res.temporaryPassword);
+      setMessage(res.message);
+      setWhatsappUrl(res.whatsappUrl);
+      if (options?.resetPassword) {
+        setStatusMsg('Generated a brand-new temporary password and updated the share message.');
+      }
+    } catch (e) {
+      setErr(messageFrom(e));
+    } finally {
+      setLoadingDraft(false);
+    }
+  }
+
+  useEffect(() => {
+    void buildDraft();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [member.id]);
+
+  async function sendViaEmail() {
+    if (!message.trim()) return;
+    setSendingEmail(true); setErr(''); setStatusMsg('');
+    try {
+      const res = await send<{ emailSent: boolean; emailError: string; message: string; whatsappUrl: string }>(
+        `/admin/staff/${member.id}/share-credentials`,
+        {
+          resetPassword: false,
+          temporaryPassword: tempPassword,
+          customNote,
+          customMessage: message,
+          sendEmail: true,
+        }
+      );
+      setWhatsappUrl(res.whatsappUrl);
+      if (res.emailSent) {
+        setStatusMsg(`Credentials / update email sent to ${member.email}!`);
+        onSent(`Sent sign-in credentials & update email to ${member.name} (${member.email}).`);
+      } else {
+        setErr(res.emailError || 'Could not send email. Connect a company mailbox in OneDrive & email.');
+      }
+    } catch (e) {
+      setErr(messageFrom(e));
+    } finally {
+      setSendingEmail(false);
+    }
+  }
+
+  async function copyMessage() {
+    try {
+      await navigator.clipboard.writeText(message);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      setErr('Select and copy the message text manually.');
+    }
+  }
+
+  const liveWhatsAppHref = (() => {
+    const digits = (member.phone || '').replace(/\D/g, '');
+    const normalized = digits.length === 10 ? `91${digits}` : digits;
+    return `https://wa.me/${normalized}?text=${encodeURIComponent(message)}`;
+  })();
+
+  return (
+    <PortalDialog title={`Share Access & Temporary Password — ${member.name}`} className="pbs-dialog-wide" onClose={onClose}>
+      <div className="pbs-live-stack">
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+          <strong>{member.email}</strong>
+          {memberRoles(member).map((r) => (
+            <span className="pbs-category-pill" key={r}>{ROLE_LABELS[r]}</span>
+          ))}
+        </div>
+
+        <FormError error={err} />
+        {statusMsg && <p className="pbs-form-status" role="status">{statusMsg}</p>}
+
+        {tempPassword && (
+          <Input label="Temporary password (included in message below)" value={tempPassword} readOnly />
+        )}
+
+        <div className="pbs-form-grid">
+          <Field label="Optional update note from Admin (course/batch update, instructions, etc.)">
+            <textarea
+              rows={2}
+              maxLength={1200}
+              value={customNote}
+              placeholder="e.g. Updated your assigned courses and enabled coordinator access for upcoming batches."
+              onChange={(e) => setCustomNote(e.target.value)}
+            />
+          </Field>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, justifyContent: 'flex-end' }}>
+            <Button quiet disabled={loadingDraft} onClick={() => void buildDraft({ resetPassword: false, note: customNote })}>
+              <RefreshCw size={14} /> Apply note to message
+            </Button>
+            {!member.isSelf && (
+              <Button quiet disabled={loadingDraft} onClick={() => void buildDraft({ resetPassword: true, note: customNote })}>
+                <KeyRound size={14} /> {tempPassword || defaultReset ? 'Regenerate new temporary password' : 'Generate temporary password & include'}
+              </Button>
+            )}
+          </div>
+        </div>
+
+        <Field
+          label="Editable message to share (Email / WhatsApp / Copy)"
+          note="Feel free to edit any line before sending or copying."
+        >
+          <textarea
+            rows={10}
+            maxLength={3500}
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+          />
+        </Field>
+
+        <div className="pbs-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+          <div className="pbs-actions">
+            <Button disabled={sendingEmail || loadingDraft || !message.trim() || !mailReady} onClick={() => void sendViaEmail()}>
+              <Mail size={15} /> {sendingEmail ? 'Sending email…' : 'Send via Email'}
+            </Button>
+            <a
+              className="pbs-button pbs-button-outline"
+              href={message ? liveWhatsAppHref : whatsappUrl || '#'}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <MessageSquare size={15} /> Share on WhatsApp
+            </a>
+            <Button quiet disabled={!message.trim()} onClick={() => void copyMessage()}>
+              {copied ? <Check size={15} /> : <Copy size={15} />} {copied ? 'Copied!' : 'Copy message'}
+            </Button>
+          </div>
+          <Button quiet onClick={onClose}>Done</Button>
+        </div>
+
+        {!mailReady && (
+          <p className="pbs-muted pbs-small" style={{ margin: 0 }}>
+            Tip: Connect a company mailbox in <strong>OneDrive &amp; email</strong> to enable direct <strong>Send via Email</strong>. WhatsApp and Copy work immediately.
+          </p>
+        )}
+      </div>
+    </PortalDialog>
   );
 }
 
@@ -213,7 +389,7 @@ function StaffForm({
   courses: StaffData['courses'];
   batches: StaffData['batches'];
   onClose: () => void;
-  onSaved: (result?: { name: string; email: string; password?: string; roles: string; addedToExisting?: boolean }) => Promise<void>;
+  onSaved: (result?: { member: StaffMember; name: string; email: string; password?: string; roles: string; addedToExisting?: boolean }) => Promise<void>;
 }) {
   const [roles, setRoles] = useState<PortalRole[]>(() =>
     member ? memberRoles(member) : [defaultRole]
@@ -263,10 +439,11 @@ function StaffForm({
           const res = await send<{
             addedToExisting?: boolean;
             temporaryPassword?: string;
-            staff: { name: string; email: string; roles?: PortalRole[]; staffRole: string };
+            staff: StaffMember;
           }>('/admin/staff', { name, email, phone, roles, assignments: payloadAssignments });
           const roleSummary = (res.staff.roles || roles).map((r) => ROLE_LABELS[r]).join(', ');
           await onSaved({
+            member: res.staff,
             name: res.staff.name,
             email: res.staff.email,
             password: res.temporaryPassword,

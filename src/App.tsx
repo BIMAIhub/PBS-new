@@ -7,6 +7,7 @@ import type { Account, Role } from './live/types';
 import { Button, FormError } from './live/ui';
 import { PublicCertificate } from './live/Certificates';
 import { clearPhoneNotifications, PublicMobileApp } from './live/MobileApp';
+import { AlwaysOnNotificationKeeper, StudentHelpdeskFloating } from './live/Helpdesk';
 
 const PublicExplore = lazy(() => import('./live/Explore').then(module => ({ default: module.PublicExplore })));
 const PublicPortfolio = lazy(() => import('./live/PublicPortfolio').then(module => ({ default: module.PublicPortfolioPage })));
@@ -132,6 +133,7 @@ function Portal() {
   }
 
   return <>
+    <AlwaysOnNotificationKeeper />
     {roles.length > 1 && (
       <div className="pbs-role-switcher-bar" role="region" aria-label="Switch workspace">
         <span className="pbs-role-switcher-label">Switch workspace:</span>
@@ -154,6 +156,7 @@ function Portal() {
     <Suspense fallback={<p className="pbs-route-loading" role="status">Loading workspace…</p>}>
       {renderWorkspace()}
     </Suspense>
+    {currentRole === 'student' && <StudentHelpdeskFloating />}
   </>;
 }
 

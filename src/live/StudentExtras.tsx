@@ -1,9 +1,11 @@
 import { useState } from 'react';
-import { Award, LifeBuoy, MessageSquare, Plus, Send, Trophy } from 'lucide-react';
+import { Award, LifeBuoy, Mail, MessageSquare, Plus, Send, Sparkles, Trophy } from 'lucide-react';
 import { messageFrom, send } from './api';
+import { AlwaysOnNotificationsPanel, PbsAiHelpdeskChat } from './Helpdesk';
 import type { Course } from './types';
 import { Button, dateTimeLabel, DialogForm, Empty, Field, FormError, Input, Panel, Status, useApiResource, value } from './ui';
 import './roles-tickets.css';
+import './helpdesk.css';
 
 export function trackClientActivity(eventType: 'video_watch' | 'file_download' | 'fee_download' | 'doc_download' | 'certificate_download', detail: string, courseId = '', targetId = '') {
   void send('/activity/track', { eventType, detail, courseId, targetId }).catch(() => {});
@@ -77,7 +79,7 @@ const TICKET_CATEGORIES: Record<string, string> = {
   other: 'Other Technical Support',
 };
 
-export function StudentTickets({ courses }: { courses: Course[] }) {
+function CoordinatorTicketsBoard({ courses }: { courses: { id: string; title: string }[] }) {
   const { data, error, refresh } = useApiResource<{ tickets: SupportTicket[] }>('/student/tickets');
   const [creating, setCreating] = useState(false);
   const [replyText, setReplyText] = useState<Record<string, string>>({});
@@ -92,7 +94,7 @@ export function StudentTickets({ courses }: { courses: Course[] }) {
     try {
       await send(`/student/tickets/${ticketId}/reply`, { body });
       setReplyText((prev) => ({ ...prev, [ticketId]: '' }));
-      setNotice('Message sent to your support coordinator.');
+      setNotice('Message sent & emailed to your PBS Coordinator.');
       await refresh();
     } catch (e) { setOpError(messageFrom(e)); } finally { setBusy(false); }
   }
@@ -100,17 +102,17 @@ export function StudentTickets({ courses }: { courses: Course[] }) {
   return (
     <div className="pbs-live-stack">
       <Panel
-        title="Technical Support & Software Installation Tickets"
+        title="Coordinator Chat & Support Tickets"
         action={<Button onClick={() => setCreating(true)}><Plus size={16} /> Raise a ticket</Button>}
       >
         <p className="pbs-muted">
-          Need help installing Autodesk Revit, Navisworks, Dynamo, plugins, or facing a website/portal issue? Raise a support ticket and communicate directly with your PBS Coordinator until it is resolved.
+          Chat directly with your PBS Coordinator for Revit/Navisworks installation, software plugins, portal issues, or any account request. Automatic email updates are sent to both you and the Coordinator whenever a ticket is <strong>opened</strong>, <strong>replied to</strong>, or <strong>closed/resolved</strong>.
         </p>
         <FormError error={error || opError} />
         {notice && <p className="pbs-form-status" role="status">{notice}</p>}
         {data && !data.tickets.length && (
           <Empty title="No support tickets yet">
-            Click <strong>Raise a ticket</strong> whenever you need Revit installation help or technical assistance.
+            Ask the <strong>PBS AI Helpdesk</strong> first for instant Revit/BIM help, or click <strong>Raise a ticket</strong> to chat with a PBS Coordinator.
           </Empty>
         )}
         <div className="pbs-live-stack">
@@ -120,11 +122,15 @@ export function StudentTickets({ courses }: { courses: Course[] }) {
                 <div>
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                     <span className="pbs-category-pill"><LifeBuoy size={12} style={{ marginRight: 4 }} />{TICKET_CATEGORIES[t.category] || t.category}</span>
-                    <Status value={t.status === 'in_progress' ? 'In progress' : t.status === 'resolved' ? 'Resolved' : 'Open'} />
-                    {t.courseTitle && <span className="pbs-muted pbs-small">{t.courseTitle}</span>}
+                    <Status value={t.status === 'in_progress' ? 'In progress' : t.status === 'resolved' ? 'Closed / Resolved' : 'Open'} />
+                    <span className="pbs-muted pbs-small">TKT-{t.id.replaceAll('-', '').slice(0, 6).toUpperCase()}</span>
+                    {t.courseTitle && <span className="pbs-muted pbs-small">· {t.courseTitle}</span>}
                   </div>
                   <h3 style={{ margin: '6px 0 2px' }}>{t.subject}</h3>
-                  <p className="pbs-muted pbs-small">Opened {dateTimeLabel(t.createdAt)} · Last updated {dateTimeLabel(t.updatedAt)}</p>
+                  <p className="pbs-muted pbs-small">
+                    <Mail size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+                    Email alerts active · Opened {dateTimeLabel(t.createdAt)} · Last updated {dateTimeLabel(t.updatedAt)}
+                  </p>
                 </div>
               </div>
               <div className="pbs-ticket-thread">
@@ -158,7 +164,7 @@ export function StudentTickets({ courses }: { courses: Course[] }) {
       {creating && (
         <DialogForm
           title="Raise a support ticket"
-          detail="Our Coordinator will respond here and help resolve your technical issue."
+          detail="Our Coordinator will receive an instant email alert and respond here until resolved."
           submit="Submit ticket"
           onClose={() => setCreating(false)}
           onSubmit={async (form) => {
@@ -169,7 +175,7 @@ export function StudentTickets({ courses }: { courses: Course[] }) {
               description: value(form, 'description'),
             });
             setCreating(false);
-            setNotice('Support ticket raised! Your Coordinator has been notified.');
+            setNotice('Support ticket raised! Confirmation & Coordinator alert emails sent.');
             await refresh();
           }}
         >
@@ -178,7 +184,7 @@ export function StudentTickets({ courses }: { courses: Course[] }) {
               <option value="revit_install">Revit Software Installation</option>
               <option value="software">Other BIM Software / Plugin / License Issue</option>
               <option value="website">Website / Portal / Video Issue</option>
-              <option value="other">Other Technical Issue</option>
+              <option value="other">Other Technical Support / General Query</option>
             </select>
           </Field>
           {courses.length > 0 && (
@@ -195,6 +201,45 @@ export function StudentTickets({ courses }: { courses: Course[] }) {
           </Field>
         </DialogForm>
       )}
+    </div>
+  );
+}
+
+/* Unified Student PBS Helpdesk Hub (AI Helpdesk + Coordinator Tickets + Instructor Q&A + Always-On Alerts) */
+export function StudentTickets({ courses, embedded = false }: { courses: Course[]; embedded?: boolean }) {
+  const [tab, setTab] = useState<'ai' | 'coordinator' | 'instructor'>('ai');
+  const [ticketRefresh, setTicketRefresh] = useState(0);
+  const simpleCourses = (courses || []).map((c) => ({ id: c.id, title: c.title }));
+
+  if (embedded) {
+    return <CoordinatorTicketsBoard courses={simpleCourses} />;
+  }
+
+  return (
+    <div className="pbs-helpdesk-shell">
+      <div className="pbs-helpdesk-tabs" role="group" aria-label="PBS Helpdesk sections">
+        <button type="button" className="pbs-helpdesk-tab" aria-pressed={tab === 'ai'} onClick={() => setTab('ai')}>
+          <Sparkles size={15} /> PBS AI Helpdesk
+        </button>
+        <button type="button" className="pbs-helpdesk-tab" aria-pressed={tab === 'coordinator'} onClick={() => setTab('coordinator')}>
+          <LifeBuoy size={15} /> Coordinator Chat &amp; Tickets
+        </button>
+        <button type="button" className="pbs-helpdesk-tab" aria-pressed={tab === 'instructor'} onClick={() => setTab('instructor')}>
+          <MessageSquare size={15} /> Instructor Q&amp;A
+        </button>
+      </div>
+
+      {tab === 'ai' && (
+        <PbsAiHelpdeskChat
+          courses={simpleCourses}
+          onTicketCreated={() => setTicketRefresh((n) => n + 1)}
+          onJumpTickets={() => setTab('coordinator')}
+        />
+      )}
+      {tab === 'coordinator' && <CoordinatorTicketsBoard key={ticketRefresh} courses={simpleCourses} />}
+      {tab === 'instructor' && <StudentInstructorQA />}
+
+      <AlwaysOnNotificationsPanel />
     </div>
   );
 }
