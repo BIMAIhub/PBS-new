@@ -1,3 +1,5 @@
+import { staffSchema } from './staff-schema.js';
+
 export const educationSchema = `
 CREATE TABLE IF NOT EXISTS smtp_mail_connections (admin_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,email TEXT NOT NULL,password_sealed TEXT NOT NULL,connected_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS mail_sender_preferences (admin_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,provider TEXT NOT NULL CHECK(provider IN ('microsoft','titan')),revision TEXT NOT NULL);
@@ -95,99 +97,4 @@ CREATE TABLE IF NOT EXISTS course_covers (
   cover_image TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS staff_roles (
-  account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
-  staff_role TEXT NOT NULL CHECK(staff_role IN ('instructor','coordinator')),
-  title TEXT NOT NULL DEFAULT '',
-  created_by TEXT NOT NULL DEFAULT '',
-  created_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS staff_assignments (
-  id TEXT PRIMARY KEY,
-  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-  course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
-  batch_id TEXT NOT NULL DEFAULT '',
-  created_at TEXT NOT NULL,
-  UNIQUE(account_id,course_id,batch_id)
-);
-CREATE INDEX IF NOT EXISTS staff_assignments_account ON staff_assignments(account_id,course_id);
-CREATE TABLE IF NOT EXISTS google_oauth_states (
-  state_hash TEXT PRIMARY KEY,
-  role TEXT NOT NULL CHECK(role IN ('admin','student')),
-  redirect_uri TEXT NOT NULL,
-  expires_at INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS gmail_mail_connections (
-  admin_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
-  email TEXT NOT NULL,
-  password_sealed TEXT NOT NULL,
-  connected_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS live_session_topics (
-  class_id TEXT PRIMARY KEY REFERENCES live_classes(id) ON DELETE CASCADE,
-  topic TEXT NOT NULL DEFAULT '',
-  notes TEXT NOT NULL DEFAULT '',
-  updated_by TEXT NOT NULL DEFAULT '',
-  updated_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS instructor_attendance (
-  class_id TEXT NOT NULL REFERENCES live_classes(id) ON DELETE CASCADE,
-  instructor_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-  status TEXT NOT NULL DEFAULT 'conducted' CHECK(status IN ('conducted','attended','missed')),
-  note TEXT NOT NULL DEFAULT '',
-  checked_in_at TEXT NOT NULL,
-  PRIMARY KEY(class_id,instructor_id)
-);
-CREATE TABLE IF NOT EXISTS instructor_messages (
-  id TEXT PRIMARY KEY,
-  course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
-  student_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-  instructor_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-  sender_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-  sender_role TEXT NOT NULL CHECK(sender_role IN ('student','instructor','admin')),
-  subject TEXT NOT NULL DEFAULT '',
-  body TEXT NOT NULL,
-  sent_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS instructor_messages_course ON instructor_messages(course_id,sent_at DESC);
-CREATE INDEX IF NOT EXISTS instructor_messages_student ON instructor_messages(student_id,sent_at DESC);
-CREATE TABLE IF NOT EXISTS support_tickets (
-  id TEXT PRIMARY KEY,
-  student_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-  course_id TEXT NOT NULL DEFAULT '',
-  category TEXT NOT NULL CHECK(category IN ('revit_install','software','website','playback','other')),
-  subject TEXT NOT NULL,
-  description TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','in_progress','resolved')),
-  assigned_to TEXT NOT NULL DEFAULT '',
-  resolved_by TEXT NOT NULL DEFAULT '',
-  resolved_at TEXT NOT NULL DEFAULT '',
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS support_tickets_status ON support_tickets(status,updated_at DESC);
-CREATE TABLE IF NOT EXISTS support_ticket_replies (
-  id TEXT PRIMARY KEY,
-  ticket_id TEXT NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
-  author_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-  author_role TEXT NOT NULL,
-  body TEXT NOT NULL,
-  created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS support_ticket_replies_ticket ON support_ticket_replies(ticket_id,created_at);
-CREATE TABLE IF NOT EXISTS user_activity_logs (
-  id TEXT PRIMARY KEY,
-  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-  actor_role TEXT NOT NULL DEFAULT 'student',
-  category TEXT NOT NULL,
-  action TEXT NOT NULL,
-  course_id TEXT NOT NULL DEFAULT '',
-  target_id TEXT NOT NULL DEFAULT '',
-  detail TEXT NOT NULL DEFAULT '',
-  location TEXT NOT NULL DEFAULT '',
-  ip_address TEXT NOT NULL DEFAULT '',
-  created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS user_activity_account ON user_activity_logs(account_id,created_at DESC);
-CREATE INDEX IF NOT EXISTS user_activity_recent ON user_activity_logs(created_at DESC);
-`;
+` + staffSchema;

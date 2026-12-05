@@ -2,11 +2,13 @@ import type { PriceQuote } from './experience-types';
 import type { StudentLiveData } from './live-session-types';
 import type { LearnerCommunity, PublicFeedback } from './admissions-types';
 export type Role = 'admin' | 'student';
+export type StaffRole = 'admin' | 'instructor' | 'coordinator';
 export type EnrollmentStatus = 'pending' | 'approved' | 'rejected';
 
 export interface Account {
   id: string;
   role: Role;
+  staffRole?: StaffRole;
   name: string;
   email: string;
   phone: string;
