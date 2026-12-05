@@ -8,7 +8,7 @@ import type { CertificateTemplate } from './academy-types';
 import { messageFrom, send } from './api';
 import { useBranding } from './Branding';
 import type { CourseLead } from './education-types';
-import { convertSampleCertFileToDataUrl, renderOfficialSampleCertificatePng } from './sample-certificate-render';
+import { clearSampleCertificateCache, convertSampleCertFileToDataUrl, renderOfficialSampleCertificatePng } from './sample-certificate-render';
 import { Button, dateLabel, DialogForm, Empty, Field, FormError, Input, Panel, Status, useApiResource, value } from './ui';
 import './past-feedback.css';
 
@@ -195,14 +195,14 @@ function PortraitVideoCard({ item, onPlay }: { item: ShowcaseFeedbackItem; onPla
 
 /* ============================================================================
    1. EXPLORE COURSES SHOWCASE (PBS WEBSITE THEME):
-      - ADMIN-MANAGED SAMPLE CERTIFICATE (PDF/Image upload or auto PBS render)
+      - OFFICIAL LIVE PREVIEW CERTIFICATE (synced with Certificate Signatures & Details, or custom uploaded PDF/Image)
       - TOP 5 PORTRAIT (9:16) VIDEO FEEDBACK (5-grid + continuous scroll + play)
       - DEDUPLICATED TEXT REVIEWS
    ============================================================================ */
 export function ExploreFeedbackAndCertificate() {
   const { brand } = useBranding();
   const { data } = useApiResource<PublicShowcaseResponse>('/public/showcase-feedback');
-  const [fallbackCertPng, setFallbackCertPng] = useState('');
+  const [livePreviewPng, setLivePreviewPng] = useState('');
   const [viewMode, setViewMode] = useState<'scroll' | 'grid'>('scroll');
   const [scrollPaused, setScrollPaused] = useState(false);
   const [activeVideo, setActiveVideo] = useState<ShowcaseFeedbackItem | null>(null);
@@ -215,17 +215,18 @@ export function ExploreFeedbackAndCertificate() {
   );
 
   const customCertUrl = data?.sampleCertificateUrl || '';
+  const sampleCourseTitle = data?.courses?.[0]?.title || 'Autodesk Revit MEP';
 
   useEffect(() => {
-    if (customCertUrl) return;
+    if (customCertUrl || !data) return;
     let mounted = true;
-    void renderOfficialSampleCertificatePng(brand, data?.sampleTemplate).then((url) => {
-      if (mounted && url) setFallbackCertPng(url);
+    void renderOfficialSampleCertificatePng(brand, data.sampleTemplate, undefined, sampleCourseTitle).then((url) => {
+      if (mounted && url) setLivePreviewPng(url);
     });
     return () => { mounted = false; };
-  }, [brand, data?.sampleTemplate, customCertUrl]);
+  }, [brand, data, customCertUrl, sampleCourseTitle]);
 
-  const displayedCertSrc = customCertUrl || fallbackCertPng || '/brochure-assets/sample-certificate.svg';
+  const displayedCertSrc = customCertUrl || livePreviewPng || '/brochure-assets/sample-certificate.svg';
   const activeEmbed = activeVideo ? resolveVideoEmbed(activeVideo.playbackUrl || activeVideo.videoUrl) : null;
 
   return (
@@ -417,26 +418,34 @@ export function ExploreFeedbackAndCertificate() {
 }
 
 /* ============================================================================
-   2. ADMIN SAMPLE CERTIFICATE UPLOADER (PDF OR IMAGE -> EXPLORE + BROCHURE PDF)
+   2. ADMIN SAMPLE CERTIFICATE MANAGER (LIVE PREVIEW BY DEFAULT + OPTIONAL PDF/IMAGE UPLOAD)
    ============================================================================ */
-export function SampleCertificateAdmin({ onChanged }: { onChanged?: () => void }) {
+export function SampleCertificateAdmin({ refreshTick = 0, onChanged }: { refreshTick?: number; onChanged?: () => void }) {
   const { brand } = useBranding();
   const { data, error, refresh } = useApiResource<PublicShowcaseResponse>('/public/showcase-feedback');
-  const [fallbackPng, setFallbackPng] = useState('');
+  const [livePreviewPng, setLivePreviewPng] = useState('');
   const [busy, setBusy] = useState(false);
   const [opError, setOpError] = useState('');
   const [notice, setNotice] = useState('');
 
   const customUrl = data?.sampleCertificateUrl || '';
+  const sampleCourseTitle = data?.courses?.[0]?.title || 'Autodesk Revit MEP';
 
   useEffect(() => {
-    if (customUrl) return;
+    if (refreshTick > 0) {
+      clearSampleCertificateCache();
+      void refresh();
+    }
+  }, [refreshTick, refresh]);
+
+  useEffect(() => {
+    if (customUrl || !data) return;
     let active = true;
-    void renderOfficialSampleCertificatePng(brand, data?.sampleTemplate).then((url) => {
-      if (active && url) setFallbackPng(url);
+    void renderOfficialSampleCertificatePng(brand, data.sampleTemplate, undefined, sampleCourseTitle).then((url) => {
+      if (active && url) setLivePreviewPng(url);
     });
     return () => { active = false; };
-  }, [brand, data?.sampleTemplate, customUrl]);
+  }, [brand, data, customUrl, sampleCourseTitle]);
 
   async function handleUpload(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -445,7 +454,7 @@ export function SampleCertificateAdmin({ onChanged }: { onChanged?: () => void }
     try {
       const image = await convertSampleCertFileToDataUrl(file);
       await send('/admin/showcase-assets/sample-certificate', { image }, 'PUT');
-      setNotice('Sample certificate updated! It is now live on both Explore Courses and every downloaded Course Brochure PDF.');
+      setNotice('Custom sample certificate saved! It is now live on both Explore Courses and every downloaded Course Brochure PDF.');
       await refresh();
       onChanged?.();
     } catch (err) {
@@ -456,12 +465,12 @@ export function SampleCertificateAdmin({ onChanged }: { onChanged?: () => void }
     }
   }
 
-  async function handleReset() {
-    if (!window.confirm('Remove custom sample certificate and revert to automatic PBS template preview?')) return;
+  async function handleUseLivePreview() {
     setBusy(true); setOpError(''); setNotice('');
     try {
       await send('/admin/showcase-assets/sample-certificate', undefined, 'DELETE');
-      setNotice('Reverted to automatic PBS certificate template preview.');
+      clearSampleCertificateCache();
+      setNotice('Switched to automatic Live Certificate Preview for Explore Courses & Course Brochure PDF.');
       await refresh();
       onChanged?.();
     } catch (err) {
@@ -474,24 +483,24 @@ export function SampleCertificateAdmin({ onChanged }: { onChanged?: () => void }
   return (
     <Panel
       title="Sample Certificate for Explore Courses & Brochure PDF"
-      action={<Status value={data?.hasCustomSampleCertificate ? 'Custom PDF/Image active' : 'Auto PBS template'} />}
+      action={<Status value={data?.hasCustomSampleCertificate ? 'Custom PDF/Image active' : 'Live Certificate Preview active'} />}
     >
       <FormError error={error || opError} />
       {notice && <p className="pbs-form-status" role="status">{notice}</p>}
       <div className="pbs-sample-cert-admin-grid">
         <div className="pbs-sample-cert-admin-thumb">
           <img
-            src={customUrl || fallbackPng || '/brochure-assets/sample-certificate.svg'}
+            src={customUrl || livePreviewPng || '/brochure-assets/sample-certificate.svg'}
             alt="Current Sample Certificate shown on Explore Courses & Brochure PDF"
           />
         </div>
         <div className="pbs-live-stack">
           <p className="pbs-muted" style={{ margin: 0 }}>
-            Upload your official sample certificate <strong>PDF</strong> (like <code>PBS-CERT-XXXX.pdf</code>) or <strong>JPG/PNG</strong> image. PBS automatically converts page 1 of your PDF into a crisp high-resolution preview and displays the exact same certificate on <strong>Explore Courses</strong> and inside every downloaded <strong>Course Brochure PDF</strong>.
+            <strong>Live Certificate Preview is active automatically:</strong> Explore Courses and every Course Brochure PDF render the exact Live Preview from your saved <strong>Certificate signatures &amp; details</strong> (with your PBS logo, gold seal, signatory names, and uploaded signature PNGs — and each course brochure automatically inserts that course's title).
           </p>
           <div className="pbs-actions">
-            <label className="pbs-button pbs-button-primary" style={{ cursor: 'pointer' }}>
-              <Upload size={15} /> {busy ? 'Processing PDF / Image…' : 'Upload Sample Certificate (PDF or Image)'}
+            <label className="pbs-button pbs-button-outline" style={{ cursor: 'pointer' }}>
+              <Upload size={15} /> {busy ? 'Processing PDF / Image…' : 'Optional: Upload Custom Sample PDF / Image'}
               <input
                 type="file"
                 accept="application/pdf,image/jpeg,image/png,image/webp"
@@ -501,14 +510,14 @@ export function SampleCertificateAdmin({ onChanged }: { onChanged?: () => void }
               />
             </label>
             {data?.hasCustomSampleCertificate && (
-              <Button quiet disabled={busy} onClick={() => void handleReset()}>
-                <RotateCcw size={14} /> Reset to auto template
+              <Button disabled={busy} onClick={() => void handleUseLivePreview()}>
+                <RotateCcw size={14} /> Use Live Certificate Preview
               </Button>
             )}
           </div>
           <p className="pbs-muted pbs-small" style={{ margin: 0 }}>
             <FileText size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-            Tip: Upload a sample certificate PDF with a sample name (e.g. "Your Full Name" or a consented alumni certificate) so students see the exact official design.
+            Any update saved in <strong>Certificate signatures &amp; details</strong> below immediately updates this Live Preview on Explore Courses &amp; Brochures.
           </p>
         </div>
       </div>
@@ -754,7 +763,7 @@ export function PastFeedbackAdmin() {
         <div className="pbs-kpi-tile"><strong>{data?.counts.featuredBrochure ?? 0} / 5</strong><span>Top 5 Text Feedback (Brochure)</span></div>
       </div>
 
-      {/* Admin Sample Certificate PDF / Image Manager */}
+      {/* Live Preview Certificate / Optional Custom PDF Manager */}
       <SampleCertificateAdmin />
 
       <Panel

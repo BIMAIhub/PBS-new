@@ -3,31 +3,41 @@ import { brandLogoData } from './Branding.js';
 import { defaultBrandSettings, type Branding } from './branding-types.js';
 import { buildCertificatePdf } from './certificate-pdf.js';
 
-let cachedKey = '';
-let cachedSamplePng = '';
-let inflightSample: Promise<string> | undefined;
+const sampleCache = new Map<string, string>();
+const inflightCache = new Map<string, Promise<string>>();
 
-export async function renderPdfBytesToImageDataUrl(bytes: Uint8Array, targetWidth = 1480, quality = 0.9): Promise<string> {
+export async function renderPdfBytesToImageDataUrl(bytes: Uint8Array, targetWidth = 1480, quality = 0.92): Promise<string> {
   if (typeof window === 'undefined' || typeof document === 'undefined') return '';
   const [engine, worker] = await Promise.all([
     import('pdfjs-dist/legacy/build/pdf.mjs'),
     import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'),
   ]);
   engine.GlobalWorkerOptions.workerSrc = worker.default;
-  const doc = await engine.getDocument({ data: bytes, enableXfa: false }).promise;
+
+  // Use a fresh copy of the Uint8Array because pdfjs transfers the buffer to its worker
+  const pending = engine.getDocument({ data: new Uint8Array(bytes), enableXfa: false });
+  let doc: Awaited<typeof pending.promise> | undefined;
   try {
-    const page = await doc.getPage(1);
-    const base = page.getViewport({ scale: 1 });
-    const viewport = page.getViewport({ scale: targetWidth / base.width });
+    doc = await pending.promise;
+    const sheet = await doc.getPage(1);
+    const base = sheet.getViewport({ scale: 1 });
+    const viewport = sheet.getViewport({ scale: targetWidth / base.width });
     const canvas = document.createElement('canvas');
-    canvas.width = Math.round(viewport.width);
-    canvas.height = Math.round(viewport.height);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return '';
-    await page.render({ canvasContext: ctx, viewport }).promise;
+    canvas.width = Math.max(1, Math.floor(viewport.width));
+    canvas.height = Math.max(1, Math.floor(viewport.height));
+    // pdfjs-dist v6 requires `{ canvas, viewport }` (identical to PdfDocument.tsx)
+    await sheet.render({ canvas, viewport }).promise;
     return canvas.toDataURL('image/jpeg', quality);
   } finally {
-    await doc.destroy();
+    try {
+      if (typeof pending?.destroy === 'function') {
+        await pending.destroy();
+      } else if (doc && typeof (doc as unknown as { destroy?: () => Promise<void> }).destroy === 'function') {
+        await (doc as unknown as { destroy: () => Promise<void> }).destroy();
+      }
+    } catch {
+      // Ignore cleanup errors after canvas export succeeds
+    }
   }
 }
 
@@ -64,18 +74,40 @@ export async function convertSampleCertFileToDataUrl(file: File): Promise<string
   });
 }
 
+export function clearSampleCertificateCache() {
+  sampleCache.clear();
+  inflightCache.clear();
+}
+
 export async function renderOfficialSampleCertificatePng(
   brandInput?: Branding,
   templateOverride?: Partial<CertificateTemplate>,
-  logoOverride?: string
+  logoOverride?: string,
+  courseTitleOverride?: string
 ): Promise<string> {
   if (typeof window === 'undefined' || typeof document === 'undefined') return '';
-  const key = `${brandInput?.academyName || ''}|${brandInput?.logoRevision || ''}|${templateOverride?.signer || ''}|${templateOverride?.secondSigner || ''}|${Boolean(templateOverride?.signatureImage)}|${Boolean(templateOverride?.secondSignatureImage)}`;
-  if (cachedSamplePng && cachedKey === key) return cachedSamplePng;
-  if (inflightSample && cachedKey === key) return inflightSample;
+  const courseTitle = (courseTitleOverride || 'Autodesk Revit MEP').trim();
+  const key = [
+    courseTitle,
+    brandInput?.academyName || '',
+    brandInput?.logoRevision || '',
+    templateOverride?.signer || '',
+    templateOverride?.signerRole || '',
+    templateOverride?.secondSigner || '',
+    templateOverride?.secondSignerRole || '',
+    templateOverride?.durationLabel || '',
+    templateOverride?.detailText || '',
+    (templateOverride?.signatureImage || '').length,
+    (templateOverride?.secondSignatureImage || '').length,
+    (templateOverride?.logoImage || '').length,
+  ].join('|');
 
-  cachedKey = key;
-  inflightSample = (async () => {
+  const cached = sampleCache.get(key);
+  if (cached) return cached;
+  const inflight = inflightCache.get(key);
+  if (inflight) return inflight;
+
+  const task = (async () => {
     try {
       const brand: Branding = brandInput || { ...defaultBrandSettings, hasLogo: false, logoRevision: '' };
       const logo = logoOverride || templateOverride?.logoImage || (await brandLogoData(brand).catch(() => undefined));
@@ -98,13 +130,14 @@ export async function renderOfficialSampleCertificatePng(
         durationLabel: templateOverride?.durationLabel || '6 months of training',
       };
 
+      // Matches Certificates -> Live preview exactly (real blueprint artwork, seal, logo & uploaded signatures)
       const pdf = await buildCertificatePdf(
         {
-          id: 'PBS-CERT-SAMPLE2026',
-          studentId: 'SAMPLE',
-          courseId: 'sample',
+          id: 'DESIGN-PREVIEW',
+          studentId: '',
+          courseId: '',
           studentName: 'Your Full Name',
-          courseTitle: 'Autodesk Revit MEP',
+          courseTitle,
           score: 0,
           issuedAt: '2026-11-29T12:00:00Z',
           publicToken: '',
@@ -113,8 +146,8 @@ export async function renderOfficialSampleCertificatePng(
           template,
           historical: {
             completedAt: '2026-11-01',
-            mode: 'offline',
-            originalNumber: 'PBS-CERT-SAMPLE2026',
+            mode: 'online',
+            originalNumber: '',
             qualification: '',
             scoreRecorded: false,
             hasOriginal: false,
@@ -126,14 +159,15 @@ export async function renderOfficialSampleCertificatePng(
 
       const bytes = new Uint8Array(pdf.output('arraybuffer'));
       const dataUrl = await renderPdfBytesToImageDataUrl(bytes, 1480, 0.92);
-      if (dataUrl) cachedSamplePng = dataUrl;
+      if (dataUrl) sampleCache.set(key, dataUrl);
       return dataUrl;
     } catch {
       return '';
     } finally {
-      inflightSample = undefined;
+      inflightCache.delete(key);
     }
   })();
 
-  return inflightSample;
+  inflightCache.set(key, task);
+  return task;
 }

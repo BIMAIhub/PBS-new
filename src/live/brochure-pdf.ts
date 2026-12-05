@@ -88,7 +88,8 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
 
   let sampleCertPng = customCertDataUrl;
   if (!sampleCertPng) {
-    sampleCertPng = await renderOfficialSampleCertificatePng(course.brand, showcase.sampleTemplate, logo).catch(() => '');
+    // Renders the exact Live Certificate Preview (with saved PBS signatures, seal, logo & this course's title)
+    sampleCertPng = await renderOfficialSampleCertificatePng(course.brand, showcase.sampleTemplate, logo, course.title).catch(() => '');
   }
   if (!sampleCertPng && baseOrigin) {
     sampleCertPng = await imageUrlToDataUrl(`${baseOrigin}/brochure-assets/sample-certificate.svg`, 1400).catch(() => '');
@@ -295,7 +296,7 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
       y += 22.5;
     }
 
-    // Admin-Managed Official PBS Certificate Sample Right on Cover
+    // Official PBS Live Preview Certificate Sample Right on Cover
     label('OFFICIAL VERIFIED PBS CERTIFICATE OF COMPLETION (SAMPLE)', margin, y, 7.8, goldTitle, true);
     y += 3;
     const certBoxH = 88;
@@ -336,7 +337,6 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
     pdf.link(tx, y + certBoxH - 13, tw, 9, { url: exploreUrl });
     y += certBoxH + 6;
 
-    // Text-Only Free ₹2,000 Welcome Kit Strip (Zero Image)
     fill(sidebarSky);
     pdf.roundedRect(margin, y, width, 20, 2, 2, 'F');
     stroke(borderBlue);

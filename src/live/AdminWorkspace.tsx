@@ -274,6 +274,7 @@ export function AdminWorkspace({ account, onAccount, onSignOut }: {
   const [notice, setNotice] = useState('');
   const [liveCourse, setLiveCourse] = useState(''), [createLive, setCreateLive] = useState(false);
   const [leadRefreshKey, setLeadRefreshKey] = useState(0);
+  const [certRefreshTick, setCertRefreshTick] = useState(0);
   const { data, error, refresh } = useApiResource<AdminWorkspaceData>('/admin/workspace');
   const academy = useApiResource<AdminAcademyData>('/admin/academy');
   async function refreshAll() { await Promise.all([refresh(), academy.refresh()]); }
@@ -353,7 +354,10 @@ export function AdminWorkspace({ account, onAccount, onSignOut }: {
         {academy.data && <PaymentLedger data={data} academy={academy.data} open={(kind, enrollment) => show({ kind, enrollment })} onSaved={refreshAll} />}
         <ReceiptList receipts={data.receipts} onOpen={showReceipt} />
       </div>}
-      {data && academy.data && page === 'certificates' && <div className="pbs-live-stack"><SampleCertificateAdmin /><CertificateStudio courses={data.courses} records={academy.data.certificates} onSaved={refreshAll} /></div>}
+      {data && academy.data && page === 'certificates' && <div className="pbs-live-stack">
+        <SampleCertificateAdmin refreshTick={certRefreshTick} />
+        <CertificateStudio courses={data.courses} records={academy.data.certificates} onSaved={async () => { await refreshAll(); setCertRefreshTick((n) => n + 1); }} />
+      </div>}
       {page === 'course-feedback' && <div className="pbs-live-stack"><PastFeedbackAdmin /><AdminCourseFeedback /></div>}
       {data && page === 'integrations' && <Integrations courses={data.courses} enrollments={data.enrollments} onSaved={refreshAll} />}
       {academy.data && page === 'activity' && <ActivityLog events={academy.data.events} />}
