@@ -14,7 +14,7 @@ interface OtpChallenge {
   purpose: '2fa' | 'otp_login';
 }
 
-export function SignIn({ onSignedIn }: { onSignedIn: (account: Account) => void }) {
+export function SignIn({ onSignedIn }: { onSignedIn: (account: Account, signedInTab?: Role) => void }) {
   const { brand } = useBranding();
   const [role, setRole] = useState<Role>('student');
   const [authMode, setAuthMode] = useState<'password' | 'otp'>('password');
@@ -87,7 +87,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: Account) => void 
         setCooldown(30);
         setNotice(`2-Factor OTP sent to ${result.maskedEmail}. Enter the 6-digit code below.`);
       } else if (result.account) {
-        onSignedIn(result.account);
+        onSignedIn(result.account, role);
       }
     } catch (problem) {
       setError(messageFrom(problem));
@@ -135,7 +135,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: Account) => void 
         challengeId: challenge.challengeId,
         code: otpCode.trim(),
       });
-      onSignedIn(result.account);
+      onSignedIn(result.account, role);
     } catch (problem) {
       setError(messageFrom(problem));
     } finally {

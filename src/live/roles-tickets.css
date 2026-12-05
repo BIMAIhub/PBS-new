@@ -1,4 +1,56 @@
-/* PBS Roles, OTP Auth, Login 100% Viewport Fit, Leaderboard, Support Tickets & Time-Lapse User History */
+/* PBS Roles, OTP Auth, Multi-Role Switcher, Login 100% Viewport Fit, Leaderboard, Support Tickets & Time-Lapse User History */
+
+/* Multi-Role Workspace Switcher Bar (shown only when one email holds 2+ roles) */
+.pbs-role-switcher-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 7px 18px;
+  background: #0a1d30;
+  border-bottom: 1.5px solid #d4a94d;
+  color: #f4f7fa;
+  font-size: 12.5px;
+}
+
+.pbs-role-switcher-label {
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #f2cf7e;
+  text-transform: uppercase;
+  font-size: 11px;
+}
+
+.pbs-role-switcher-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pbs-role-switcher-btn {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgb(212 169 77 / 0.45);
+  background: rgb(255 255 255 / 0.08);
+  color: #e6eff8;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.pbs-role-switcher-btn:hover {
+  background: rgb(255 255 255 / 0.16);
+  border-color: #d4a94d;
+}
+
+.pbs-role-switcher-btn[aria-pressed='true'] {
+  background: #d4a94d;
+  border-color: #d4a94d;
+  color: #0a1d30;
+  font-weight: 800;
+}
 
 /* Fix Login Page at 100% browser scale so Sign-in card + footer fit cleanly above the fold */
 @media (min-width: 901px) {

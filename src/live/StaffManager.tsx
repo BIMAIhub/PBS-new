@@ -5,6 +5,8 @@ import { messageFrom, send } from './api';
 import { Button, DialogForm, Empty, Field, FormError, Input, Panel, Status, useApiResource, value } from './ui';
 import './roles-tickets.css';
 
+type PortalRole = 'admin' | 'instructor' | 'coordinator' | 'student';
+
 interface StaffAssignment {
   id?: string;
   courseId: string;
@@ -19,6 +21,7 @@ interface StaffMember {
   email: string;
   phone: string;
   staffRole: 'admin' | 'instructor' | 'coordinator';
+  roles?: PortalRole[];
   accountStatus: string;
   isDefault?: boolean;
   isSelf?: boolean;
@@ -33,10 +36,22 @@ interface StaffData {
   batches: { id: string; courseId: string; name: string; status: string }[];
 }
 
+const ROLE_LABELS: Record<PortalRole, string> = {
+  admin: 'Full Admin',
+  instructor: 'Instructor',
+  coordinator: 'Coordinator',
+  student: 'Student',
+};
+
+function memberRoles(member: StaffMember): PortalRole[] {
+  if (member.roles?.length) return member.roles;
+  return [member.staffRole];
+}
+
 export function StaffManager() {
   const { data, error, refresh } = useApiResource<StaffData>('/admin/staff');
   const [editing, setEditing] = useState<{ member?: StaffMember; defaultRole: 'admin' | 'instructor' | 'coordinator' }>();
-  const [credentials, setCredentials] = useState<{ name: string; email: string; password: string; role: string }>();
+  const [credentials, setCredentials] = useState<{ name: string; email: string; password: string; roles: string }>();
   const [notice, setNotice] = useState('');
   const [opError, setOpError] = useState('');
 
@@ -44,7 +59,12 @@ export function StaffManager() {
     setOpError('');
     try {
       const res = await send<{ temporaryPassword: string; email: string }>(`/admin/staff/${member.id}/reset-password`, {});
-      setCredentials({ name: member.name, email: res.email, password: res.temporaryPassword, role: member.staffRole });
+      setCredentials({
+        name: member.name,
+        email: res.email,
+        password: res.temporaryPassword,
+        roles: memberRoles(member).map((r) => ROLE_LABELS[r]).join(', '),
+      });
     } catch (e) {
       setOpError(messageFrom(e));
     }
@@ -61,7 +81,7 @@ export function StaffManager() {
         }
       >
         <p className="pbs-muted">
-          Full Administrators have complete access to fees, receipts, courses, staff management, and 2FA security. Two default admin emails (<strong>pravinsyadavpsy99@gmail.com</strong> and <strong>info@pragmaticbim.com</strong>) are enabled automatically, and you can grant full Admin access to additional email IDs below.
+          Full Administrators have complete access to fees, receipts, courses, staff management, and 2FA security. One email can hold <strong>multiple roles at the same time</strong> (Student, Instructor, Coordinator &amp; Full Admin) and switch workspaces in one click.
         </p>
         <FormError error={error || opError} />
         {notice && <p className="pbs-form-status" role="status">{notice}</p>}
@@ -69,9 +89,11 @@ export function StaffManager() {
         {data?.admins.map((member) => (
           <article className="pbs-record-row" key={member.id}>
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 <h3 style={{ margin: 0 }}>{member.name}</h3>
-                <span className="pbs-category-pill">Full Admin</span>
+                {memberRoles(member).map((r) => (
+                  <span className="pbs-category-pill" key={r}>{ROLE_LABELS[r]}</span>
+                ))}
                 {member.isDefault && <span className="pbs-assignment-chip">Default Admin</span>}
                 {member.isSelf && <span className="pbs-assignment-chip">You</span>}
                 <Status value={member.accountStatus || 'active'} />
@@ -79,7 +101,7 @@ export function StaffManager() {
               <p className="pbs-muted" style={{ margin: '4px 0 0' }}>{member.email}{member.phone ? ` · ${member.phone}` : ''}</p>
             </div>
             <div className="pbs-actions">
-              <Button quiet onClick={() => setEditing({ member, defaultRole: 'admin' })}><UserCog size={15} /> Edit</Button>
+              <Button quiet onClick={() => setEditing({ member, defaultRole: 'admin' })}><UserCog size={15} /> Edit roles</Button>
               {!member.isSelf && (
                 <Button quiet onClick={() => void resetPassword(member)}><KeyRound size={15} /> Reset password</Button>
               )}
@@ -97,7 +119,7 @@ export function StaffManager() {
         }
       >
         <p className="pbs-muted">
-          Assign courses and batches to Instructors and Coordinators using their email ID. They sign in through the <strong>Admin</strong> tab (using Password + Email OTP 2FA or Email OTP login) and automatically open their role-specific workspace.
+          Assign Instructor or Coordinator roles to any email — including existing Student or Admin emails (no duplicate-email conflict). Multi-role users can switch between Student, Coordinator, Instructor, and Admin workspaces directly from the top bar.
         </p>
         {data && !data.staff.length && (
           <Empty title="No instructors or coordinators added yet">
@@ -107,11 +129,11 @@ export function StaffManager() {
         {data?.staff.map((member) => (
           <article className="pbs-record-row" key={member.id}>
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 <h3 style={{ margin: 0 }}>{member.name}</h3>
-                <span className="pbs-category-pill">
-                  {member.staffRole === 'instructor' ? 'Instructor' : 'Coordinator'}
-                </span>
+                {memberRoles(member).map((r) => (
+                  <span className="pbs-category-pill" key={r}>{ROLE_LABELS[r]}</span>
+                ))}
                 <Status value={member.accountStatus || 'active'} />
               </div>
               <p className="pbs-muted" style={{ margin: '4px 0 0' }}>{member.email}{member.phone ? ` · ${member.phone}` : ''}</p>
@@ -129,7 +151,9 @@ export function StaffManager() {
             </div>
             <div className="pbs-actions">
               <Button quiet onClick={() => setEditing({ member, defaultRole: member.staffRole })}><UserCog size={15} /> Edit &amp; assign</Button>
-              <Button quiet onClick={() => void resetPassword(member)}><KeyRound size={15} /> Reset password</Button>
+              {!member.isSelf && (
+                <Button quiet onClick={() => void resetPassword(member)}><KeyRound size={15} /> Reset password</Button>
+              )}
             </div>
           </article>
         ))}
@@ -142,14 +166,16 @@ export function StaffManager() {
           courses={data.courses}
           batches={data.batches}
           onClose={() => setEditing(undefined)}
-          onSaved={async (created) => {
+          onSaved={async (result) => {
             setEditing(undefined);
             await refresh();
-            if (created) {
-              setCredentials(created);
-              setNotice(`Added ${created.name} as ${created.role}.`);
+            if (result?.password) {
+              setCredentials({ name: result.name, email: result.email, password: result.password, roles: result.roles });
+              setNotice(`Created ${result.name} (${result.roles}).`);
+            } else if (result?.addedToExisting) {
+              setNotice(`Added role(s) (${result.roles}) to existing account ${result.email}. They can keep using their existing password / Email OTP and switch workspaces anytime.`);
             } else {
-              setNotice('Account role and course/batch assignments updated.');
+              setNotice('Account roles and course/batch assignments updated.');
             }
           }}
         />
@@ -159,7 +185,7 @@ export function StaffManager() {
         <PortalDialog title="Sign-in credentials" onClose={() => setCredentials(undefined)}>
           <div className="pbs-live-stack">
             <p>
-              Share these sign-in details with <strong>{credentials.name}</strong> ({credentials.role}). They sign in on the website using the <strong>Admin</strong> tab (either with Password + Email OTP 2FA, or directly via <strong>Sign in with Email OTP</strong> using this email).
+              Share these sign-in details with <strong>{credentials.name}</strong> ({credentials.roles}). They can sign in on the website using Password or Email OTP.
             </p>
             <Input label="Sign-in email" value={credentials.email} readOnly />
             <Input label="Temporary password" value={credentials.password} readOnly />
@@ -187,9 +213,11 @@ function StaffForm({
   courses: StaffData['courses'];
   batches: StaffData['batches'];
   onClose: () => void;
-  onSaved: (created?: { name: string; email: string; password: string; role: string }) => Promise<void>;
+  onSaved: (result?: { name: string; email: string; password?: string; roles: string; addedToExisting?: boolean }) => Promise<void>;
 }) {
-  const [staffRole, setStaffRole] = useState<'admin' | 'instructor' | 'coordinator'>(member?.staffRole || defaultRole);
+  const [roles, setRoles] = useState<PortalRole[]>(() =>
+    member ? memberRoles(member) : [defaultRole]
+  );
   const [active, setActive] = useState(member ? member.accountStatus !== 'inactive' : true);
   const [assignments, setAssignments] = useState<{ courseId: string; batchId: string }[]>(() =>
     member?.assignments.map((a) => ({ courseId: a.courseId, batchId: a.batchId || '' })) ||
@@ -199,6 +227,17 @@ function StaffForm({
   const [pickBatch, setPickBatch] = useState('');
 
   const courseBatches = batches.filter((b) => b.courseId === pickCourse);
+  const needsAssignments = roles.includes('instructor') || roles.includes('coordinator');
+
+  function toggleRole(r: PortalRole) {
+    if (member?.isSelf && r === 'admin') return;
+    setRoles((prev) => {
+      if (prev.includes(r)) {
+        return prev.length > 1 ? prev.filter((item) => item !== r) : prev;
+      }
+      return [...prev, r];
+    });
+  }
 
   function addAssignment() {
     if (!pickCourse) return;
@@ -208,43 +247,76 @@ function StaffForm({
 
   return (
     <DialogForm
-      title={member ? `Edit ${member.name}` : staffRole === 'admin' ? 'Grant Full Admin Access' : 'Add Instructor or Coordinator'}
-      submit={member ? 'Save changes' : staffRole === 'admin' ? 'Create Admin account' : 'Create staff account'}
+      title={member ? `Edit roles — ${member.name}` : defaultRole === 'admin' ? 'Grant Full Admin Access' : 'Add Instructor or Coordinator'}
+      submit={member ? 'Save roles & assignments' : 'Save & grant role(s)'}
       wide
       onClose={onClose}
       onSubmit={async (form) => {
         const name = value(form, 'name');
         const email = member ? member.email : value(form, 'email');
         const phone = value(form, 'phone');
-        const payloadAssignments = staffRole === 'admin' ? [] : assignments;
+        const payloadAssignments = needsAssignments ? assignments : [];
         if (member) {
-          await send(`/admin/staff/${member.id}`, { name, phone, staffRole, active, assignments: payloadAssignments }, 'PATCH');
+          await send(`/admin/staff/${member.id}`, { name, phone, roles, active, assignments: payloadAssignments }, 'PATCH');
           await onSaved();
         } else {
-          const res = await send<{ temporaryPassword: string; staff: { name: string; email: string; staffRole: string } }>(
-            '/admin/staff',
-            { name, email, phone, staffRole, assignments: payloadAssignments }
-          );
-          await onSaved({ name: res.staff.name, email: res.staff.email, password: res.temporaryPassword, role: res.staff.staffRole });
+          const res = await send<{
+            addedToExisting?: boolean;
+            temporaryPassword?: string;
+            staff: { name: string; email: string; roles?: PortalRole[]; staffRole: string };
+          }>('/admin/staff', { name, email, phone, roles, assignments: payloadAssignments });
+          const roleSummary = (res.staff.roles || roles).map((r) => ROLE_LABELS[r]).join(', ');
+          await onSaved({
+            name: res.staff.name,
+            email: res.staff.email,
+            password: res.temporaryPassword,
+            roles: roleSummary,
+            addedToExisting: res.addedToExisting,
+          });
         }
       }}
     >
       <div className="pbs-form-grid">
         <Input label="Full name" name="name" defaultValue={member?.name} maxLength={120} required />
-        <Input label="Email ID (used for Admin login & Email OTP)" name="email" type="email" defaultValue={member?.email} readOnly={Boolean(member)} required />
+        <Input
+          label="Email ID (works for new OR existing Student / Admin emails)"
+          name="email"
+          type="email"
+          defaultValue={member?.email}
+          readOnly={Boolean(member)}
+          required
+        />
         <Input label="Phone / WhatsApp (optional)" name="phone" type="tel" defaultValue={member?.phone} />
-        <Field label="Account role">
-          <select value={staffRole} disabled={Boolean(member?.isSelf)} onChange={(e) => setStaffRole(e.target.value as 'admin' | 'instructor' | 'coordinator')}>
-            <option value="admin">Full Administrator (Complete Portal, Fees &amp; Settings Access)</option>
-            <option value="instructor">Instructor (Courses, Videos, Live Topics &amp; Student Q&amp;A)</option>
-            <option value="coordinator">Coordinator (Tickets, Job Campaigns, MCQs, Fee Reminders &amp; Enrollments)</option>
-          </select>
-        </Field>
       </div>
 
-      {staffRole !== 'admin' && (
+      <div className="pbs-inset pbs-live-stack">
+        <strong><ShieldCheck size={15} style={{ verticalAlign: '-2px', marginRight: 5 }} />Assigned Portal Roles (select one or multiple)</strong>
+        <p className="pbs-muted pbs-small" style={{ margin: 0 }}>
+          One email can hold Student, Coordinator, Instructor, and Full Admin access simultaneously. If this email already exists, the checked roles are added to their existing account.
+        </p>
+        <div className="pbs-form-grid">
+          <label className="pbs-check">
+            <input type="checkbox" checked={roles.includes('admin')} disabled={Boolean(member?.isSelf)} onChange={() => toggleRole('admin')} />
+            <span><strong>Full Administrator</strong> (Complete Portal, Fees &amp; Settings)</span>
+          </label>
+          <label className="pbs-check">
+            <input type="checkbox" checked={roles.includes('instructor')} onChange={() => toggleRole('instructor')} />
+            <span><strong>Instructor</strong> (Courses, Videos, Live Topics &amp; Q&amp;A)</span>
+          </label>
+          <label className="pbs-check">
+            <input type="checkbox" checked={roles.includes('coordinator')} onChange={() => toggleRole('coordinator')} />
+            <span><strong>Coordinator</strong> (Tickets, Campaigns, MCQs, Fee Reminders &amp; Enrollments)</span>
+          </label>
+          <label className="pbs-check">
+            <input type="checkbox" checked={roles.includes('student')} onChange={() => toggleRole('student')} />
+            <span><strong>Student</strong> (Student Learning Workspace &amp; Enrolled Courses)</span>
+          </label>
+        </div>
+      </div>
+
+      {needsAssignments && (
         <div className="pbs-inset pbs-live-stack">
-          <strong><ShieldCheck size={15} style={{ verticalAlign: '-2px', marginRight: 5 }} />Assigned Courses &amp; Batches</strong>
+          <strong>Assigned Courses &amp; Batches (for Instructor / Coordinator)</strong>
           <div className="pbs-form-grid">
             <Field label="Course">
               <select value={pickCourse} onChange={(e) => { setPickCourse(e.target.value); setPickBatch(''); }}>
@@ -262,7 +334,7 @@ function StaffForm({
             <Button quiet onClick={addAssignment}><Plus size={15} /> Assign course / batch</Button>
           </div>
           <div className="pbs-assignment-chips">
-            {!assignments.length && <span className="pbs-muted pbs-small">No assignments added yet.</span>}
+            {!assignments.length && <span className="pbs-muted pbs-small">No course assignments added yet.</span>}
             {assignments.map((a, idx) => {
               const cTitle = courses.find((c) => c.id === a.courseId)?.title || a.courseId;
               const bTitle = a.batchId ? batches.find((b) => b.id === a.batchId)?.name : '';
