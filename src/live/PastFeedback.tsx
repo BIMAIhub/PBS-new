@@ -1,9 +1,10 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
 import {
   Award, BookOpen, Briefcase, Check, CheckCircle2, Cloud, Copy, Download, ExternalLink as ExtIcon,
-  Gift, Image as ImageIcon, Mail, Pause, Pencil, Play, Plus, RefreshCw, Send, Star, Trash2, Upload, Video
+  Gift, Mail, Pause, Pencil, Play, Plus, RefreshCw, Send, Star, Trash2, Video
 } from 'lucide-react';
 import { PortalBrand, PortalDialog } from '../components/student-dashboard/PortalUI';
+import type { CertificateTemplate } from './academy-types';
 import { messageFrom, send } from './api';
 import { useBranding } from './Branding';
 import type { CourseLead } from './education-types';
@@ -44,8 +45,7 @@ export interface PublicShowcaseResponse {
   exploreReviews: ShowcaseFeedbackItem[];
   brochureReviews: ShowcaseFeedbackItem[];
   courses: { id: string; title: string }[];
-  hasCustomWelcomeKit?: boolean;
-  welcomeKitImageUrl?: string;
+  sampleTemplate?: CertificateTemplate;
 }
 
 export function directDownloadUrl(url: string): string {
@@ -168,7 +168,7 @@ function PortraitVideoCard({ item, onPlay }: { item: ShowcaseFeedbackItem; onPla
       {/* Student feedback & details directly below the portrait video box */}
       <div className="pbs-portrait-body">
         <div className="pbs-video-meta-top">
-          <strong style={{ fontSize: 14, color: '#0A1D30' }}>{item.studentName}</strong>
+          <strong style={{ fontSize: 14, color: '#142B42' }}>{item.studentName}</strong>
         </div>
         <p style={{ margin: 0, fontSize: 11.5, color: '#476177', lineHeight: 1.35 }}>
           {item.qualification ? `${item.qualification} · ` : ''}{item.courseTitle}
@@ -194,8 +194,7 @@ function PortraitVideoCard({ item, onPlay }: { item: ShowcaseFeedbackItem; onPla
 
 /* ============================================================================
    1. EXPLORE COURSES SHOWCASE:
-      - STUDIO WELCOME KIT (real photo / upgraded studio default)
-      - REAL OFFICIAL PBS CERTIFICATE (rendered from actual certificate-pdf.ts!)
+      - OFFICIAL PBS CERTIFICATE OF COMPLETION (EXACT BLUEPRINT DESIGN — NO WELCOME KIT IMAGE)
       - TOP 5 PORTRAIT (9:16) VIDEO FEEDBACK (5-grid + continuous scroll + play)
       - DEDUPLICATED TEXT REVIEWS (never repeats anyone shown in videos)
    ============================================================================ */
@@ -208,80 +207,54 @@ export function ExploreFeedbackAndCertificate() {
   const [activeVideo, setActiveVideo] = useState<ShowcaseFeedbackItem | null>(null);
 
   const videos = data?.videos || [];
-  // Double-layer client deduplication so a video-featured student NEVER repeats in text reviews
   const videoIdSet = new Set(videos.map((v) => v.id));
   const videoPersonSet = new Set(videos.map((v) => `${v.studentName.trim().toLowerCase()}|${v.courseTitle.trim().toLowerCase()}`));
   const reviews = (data?.exploreReviews || []).filter(
     (r) => !videoIdSet.has(r.id) && !videoPersonSet.has(`${r.studentName.trim().toLowerCase()}|${r.courseTitle.trim().toLowerCase()}`)
   );
 
-  const welcomeKitSrc = data?.welcomeKitImageUrl || '/brochure-assets/welcome-kit.svg';
-
   useEffect(() => {
     let mounted = true;
-    void renderOfficialSampleCertificatePng(brand).then((url) => {
+    void renderOfficialSampleCertificatePng(brand, data?.sampleTemplate).then((url) => {
       if (mounted && url) setCertPng(url);
     });
     return () => { mounted = false; };
-  }, [brand]);
+  }, [brand, data?.sampleTemplate]);
 
   const activeEmbed = activeVideo ? resolveVideoEmbed(activeVideo.playbackUrl || activeVideo.videoUrl) : null;
 
   return (
     <div className="pbs-showcase-extras">
-      {/* Studio Branded ₹2,000 Welcome Kit + Official PBS Certificate (exact PBS-CERT design) */}
-      <div className="pbs-showcase-split">
-        <article className="pbs-showcase-feature-panel pbs-showcase-feature-panel--navy">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Gift size={18} color="#D4A94D" />
-            <span style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: '0.1em', color: '#D4A94D', textTransform: 'uppercase' }}>
-              Free Welcome Kit · Worth ₹2,000
-            </span>
-          </div>
-          <h3>Official PBS Branded Executive Welcome Kit</h3>
-          <p>
-            Every enrolled student receives our complete matte-black Pragmatic BIM Solution corporate kit — crafted for your daily BIM studio, office, and project sessions.
-          </p>
-          <div className="pbs-showcase-visual pbs-showcase-visual--kit">
-            <img
-              src={welcomeKitSrc}
-              alt="Pragmatic BIM Solution Official Branded Welcome Kit with Backpack, Insulated Bottle, Diary, Tumbler, Pen, Keychain and Desk Stand"
-              loading="lazy"
-            />
-          </div>
-          <ul className="pbs-showcase-bullets">
-            <li>PBS Branded Laptop Backpack</li>
-            <li>Insulated Steel Bottle &amp; Tumbler</li>
-            <li>Executive Diary &amp; Metal Pen</li>
-            <li>Branded USB Pen Drive &amp; Gift Box</li>
-          </ul>
-        </article>
+      {/* Official PBS Certificate Showcase (Exact Blueprint Certificate Colors & Artwork — Zero Welcome Kit Image) */}
+      <section className="pbs-cert-showcase" aria-label="Official Pragmatic BIM Solution Sample Certificate">
+        <div className="pbs-cert-visual-frame">
+          <img
+            src={certPng || '/brochure-assets/sample-certificate.svg'}
+            alt="Official Pragmatic BIM Solution Certificate of Completion Sample"
+            loading="lazy"
+          />
+        </div>
 
-        <article className="pbs-showcase-feature-panel">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Award size={18} color="#176BB7" />
-            <span style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: '0.1em', color: '#176BB7', textTransform: 'uppercase' }}>
-              Official PBS Verified Certificate
+        <div className="pbs-cert-copy">
+          <span className="pbs-cert-kicker"><Award size={16} /> Official PBS Verified Certification</span>
+          <h3>Your Official Certificate of Completion</h3>
+          <p>
+            Every graduate who completes their lessons, industrial practice assignments, and assessment receives this exact Pragmatic BIM Solution credential — complete with a unique credential reference, PBS Authorized Record seal, and instant online verification for recruiters.
+          </p>
+          <ul className="pbs-cert-points">
+            <li><span className="pbs-cert-bullet-dot" aria-hidden="true" />Unique PBS-CERT credential reference verifiable online at student.pragmaticbim.com</li>
+            <li><span className="pbs-cert-bullet-dot" aria-hidden="true" />Official PBS Authorized Record seal &amp; dual authorized academic signatories</li>
+            <li><span className="pbs-cert-bullet-dot" aria-hidden="true" />One-click LinkedIn Licenses &amp; Certifications integration for global AEC hiring teams</li>
+            <li><span className="pbs-cert-bullet-dot" aria-hidden="true" />Documents verified training duration, course specialization &amp; ISO 19650 workflows</li>
+          </ul>
+          <div className="pbs-cert-kit-strip">
+            <Gift size={18} color="#B68928" style={{ flexShrink: 0 }} />
+            <span>
+              <strong>Free Welcome Kit Worth ₹2,000 Included:</strong> Branded PBS Backpack, Insulated Bottle, Diary, Pen &amp; USB Pen Drive with BIM Templates &amp; Families.
             </span>
           </div>
-          <h3>Certificate of Completion (Verified Online &amp; LinkedIn Ready)</h3>
-          <p>
-            This is our exact official Pragmatic BIM Solution certificate awarded on completion — carrying a unique credential reference, official PBS Authorized Record seal, and instant online verification.
-          </p>
-          <div className="pbs-showcase-visual pbs-showcase-visual--cert">
-            <img
-              src={certPng || '/brochure-assets/sample-certificate.svg'}
-              alt="Official Pragmatic BIM Solution Certificate of Completion Sample"
-              loading="lazy"
-            />
-          </div>
-          <ul className="pbs-showcase-bullets">
-            <li>Unique PBS-CERT Credential ID</li>
-            <li>Official PBS Authorized Seal</li>
-            <li>One-Click LinkedIn Verification</li>
-          </ul>
-        </article>
-      </div>
+        </div>
+      </section>
 
       {/* Top 5 Portrait (9:16) Student Video Testimonials — 5-Grid + Continuous Scroll + Play */}
       {videos.length > 0 && (
@@ -352,7 +325,7 @@ export function ExploreFeedbackAndCertificate() {
                     <span className="pbs-review-avatar">{initialsOf(item.studentName)}</span>
                   )}
                   <div>
-                    <strong style={{ display: 'block', fontSize: 14.5, color: '#0A1D30' }}>{item.studentName}</strong>
+                    <strong style={{ display: 'block', fontSize: 14.5, color: '#142B42' }}>{item.studentName}</strong>
                     <span className="pbs-review-timeline">
                       {item.qualification ? `${item.qualification} · ` : ''}{item.courseTitle}
                     </span>
@@ -405,7 +378,7 @@ export function ExploreFeedbackAndCertificate() {
             <div className="pbs-live-stack">
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <h3 style={{ margin: 0, fontSize: 21, color: '#0A1D30' }}>{activeVideo.studentName}</h3>
+                  <h3 style={{ margin: 0, fontSize: 21, color: '#142B42' }}>{activeVideo.studentName}</h3>
                   <StarRow rating={activeVideo.rating} />
                 </div>
                 <p className="pbs-muted" style={{ margin: '4px 0 0' }}>
@@ -473,7 +446,7 @@ export function PublicStudentFeedbackPage() {
 
         <div>
           <p className="pbs-editorial-kicker">PBS Alumni &amp; Past Student Feedback</p>
-          <h1 style={{ margin: '4px 0 8px', fontSize: 26, color: '#0A1D30' }}>Share Your Learning &amp; Placement Story</h1>
+          <h1 style={{ margin: '4px 0 8px', fontSize: 26, color: '#142B42' }}>Share Your Learning &amp; Placement Story</h1>
           <p className="pbs-muted" style={{ margin: 0 }}>
             Share your written review and optional <strong>Portrait (vertical 9:16 phone)</strong> video feedback along with your course completion and placement details. Our Admin team reviews and archives your video to PBS Drive before publishing it on Explore Courses and our Course Brochure.
           </p>
@@ -486,7 +459,7 @@ export function PublicStudentFeedbackPage() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <CheckCircle2 size={26} color="#176BB7" />
               <div>
-                <h2 style={{ margin: 0, fontSize: 19, color: '#0A1D30' }}>Thank you for sharing your story!</h2>
+                <h2 style={{ margin: 0, fontSize: 19, color: '#142B42' }}>Thank you for sharing your story!</h2>
                 <p className="pbs-muted" style={{ margin: '4px 0 0' }}>{submittedMsg}</p>
               </div>
             </div>
@@ -609,15 +582,13 @@ export function PublicStudentFeedbackPage() {
 }
 
 /* ============================================================================
-   3. ADMIN PAST STUDENT FEEDBACK + DRIVE HOSTING + WELCOME KIT PHOTO MANAGER
+   3. ADMIN PAST STUDENT FEEDBACK + PBS DRIVE VIDEO MANAGEMENT
    ============================================================================ */
 interface AdminPastFeedbackResponse {
   items: ShowcaseFeedbackItem[];
   courses: { id: string; title: string }[];
   counts: { pending: number; approved: number; featuredVideos: number; featuredBrochure: number };
   shareUrl: string;
-  hasCustomWelcomeKit?: boolean;
-  welcomeKitImageUrl?: string;
 }
 
 export function PastFeedbackAdmin() {
@@ -627,7 +598,6 @@ export function PastFeedbackAdmin() {
   const [copied, setCopied] = useState(false);
   const [hostedDrafts, setHostedDrafts] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState('');
-  const [kitBusy, setKitBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [opError, setOpError] = useState('');
 
@@ -640,36 +610,6 @@ export function PastFeedbackAdmin() {
       setTimeout(() => setCopied(false), 2500);
     } catch {
       setNotice(`Copy this link: ${shareUrl}`);
-    }
-  }
-
-  async function uploadWelcomeKitPhoto(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setKitBusy(true); setOpError(''); setNotice('');
-    try {
-      const dataUrl = await compressImage(file, 1280, 0.86);
-      await send('/admin/showcase-assets/welcome-kit', { image: dataUrl }, 'PUT');
-      setNotice('Welcome Kit photo updated — now live on both Explore Courses and Course Brochure PDFs!');
-      await refresh();
-    } catch (err) {
-      setOpError(messageFrom(err));
-    } finally {
-      setKitBusy(false);
-      e.target.value = '';
-    }
-  }
-
-  async function resetWelcomeKitPhoto() {
-    setKitBusy(true); setOpError(''); setNotice('');
-    try {
-      await send('/admin/showcase-assets/welcome-kit', undefined, 'DELETE');
-      setNotice('Reverted Welcome Kit image to default studio artwork.');
-      await refresh();
-    } catch (err) {
-      setOpError(messageFrom(err));
-    } finally {
-      setKitBusy(false);
     }
   }
 
@@ -708,38 +648,6 @@ export function PastFeedbackAdmin() {
         <div className="pbs-kpi-tile"><strong>{data?.counts.featuredVideos ?? 0} / 5</strong><span>Top 5 Portrait Videos (Explore)</span></div>
         <div className="pbs-kpi-tile"><strong>{data?.counts.featuredBrochure ?? 0} / 5</strong><span>Top 5 Text Feedback (Brochure)</span></div>
       </div>
-
-      {/* Real Branded Welcome Kit Photo Manager (Explore Courses & Brochure PDF) */}
-      <Panel title="Official PBS Welcome Kit Image (Explore Courses & Brochure PDF)">
-        <div className="pbs-kit-admin-preview">
-          <img
-            src={data?.welcomeKitImageUrl || '/brochure-assets/welcome-kit.svg'}
-            alt="Current Welcome Kit showcase image"
-          />
-          <div className="pbs-live-stack">
-            <p className="pbs-muted" style={{ margin: 0 }}>
-              Upload your real studio photograph of the branded PBS Welcome Kit (Backpack, Bottle, Diary, Tumbler, Pen, USB Pen Drive &amp; Stand). Once uploaded, it updates automatically on <strong>Explore Courses</strong> and inside every downloaded <strong>Course Brochure PDF</strong>.
-            </p>
-            <div className="pbs-actions">
-              <label className="pbs-button pbs-button-primary" style={{ cursor: 'pointer' }}>
-                <Upload size={15} /> {kitBusy ? 'Uploading…' : 'Upload Welcome Kit Photo'}
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  hidden
-                  disabled={kitBusy}
-                  onChange={(e) => void uploadWelcomeKitPhoto(e)}
-                />
-              </label>
-              {data?.hasCustomWelcomeKit && (
-                <Button quiet disabled={kitBusy} onClick={() => void resetWelcomeKitPhoto()}>
-                  <ImageIcon size={15} /> Use default artwork
-                </Button>
-              )}
-            </div>
-          </div>
-        </div>
-      </Panel>
 
       <Panel
         title="Past Student Feedback (Portrait Videos Managed via PBS Drive + Brochure Top 5)"
@@ -828,7 +736,7 @@ export function PastFeedbackAdmin() {
                 {/* Admin Drive Video Management Box */}
                 <div className="pbs-admin-drive-box">
                   <div className="pbs-section-top">
-                    <strong style={{ fontSize: 12.5, color: '#0A1D30' }}>
+                    <strong style={{ fontSize: 12.5, color: '#142B42' }}>
                       Portrait Video Drive Management (Download student clip → Upload to PBS Drive → Save PBS Drive link)
                     </strong>
                     {item.videoUrl && (

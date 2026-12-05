@@ -1,5 +1,6 @@
 import { drawPdfBrand, fitPdfImage } from './pdf-image.js';
 import { installPdfFonts } from './pdf-fonts.js';
+import type { CertificateTemplate } from './academy-types.js';
 import type { CourseBrochure } from './education-types.js';
 import type { DocumentStamp } from './document-types.js';
 import { drawPdfStamp } from './pdf-stamp.js';
@@ -19,7 +20,7 @@ interface BrochureFeedbackRow {
   textFeedback: string;
 }
 
-async function imageUrlToPng(url: string, width: number, height: number): Promise<string> {
+async function svgUrlToPng(url: string, width: number, height: number): Promise<string> {
   if (typeof document === 'undefined' || typeof Image === 'undefined' || !url) return '';
   return new Promise<string>((resolve) => {
     const img = new Image();
@@ -27,13 +28,12 @@ async function imageUrlToPng(url: string, width: number, height: number): Promis
     img.onload = () => {
       try {
         const canvas = document.createElement('canvas');
-        const ratio = img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : width / height;
         canvas.width = width;
-        canvas.height = Math.round(width / ratio);
+        canvas.height = height;
         const ctx = canvas.getContext('2d');
         if (!ctx) return resolve('');
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
         resolve(canvas.toDataURL('image/png'));
       } catch {
         resolve('');
@@ -44,21 +44,19 @@ async function imageUrlToPng(url: string, width: number, height: number): Promis
   });
 }
 
-async function fetchShowcaseData(origin: string): Promise<{ brochureReviews: BrochureFeedbackRow[]; welcomeKitUrl: string }> {
-  const fallback = { brochureReviews: [] as BrochureFeedbackRow[], welcomeKitUrl: origin ? `${origin.replace(/\/$/, '')}/brochure-assets/welcome-kit.svg` : '' };
-  if (typeof window === 'undefined' || typeof fetch === 'undefined' || !origin) return fallback;
+async function fetchShowcaseData(origin: string): Promise<{ brochureReviews: BrochureFeedbackRow[]; sampleTemplate?: CertificateTemplate }> {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined' || !origin) return { brochureReviews: [] };
   try {
     const base = origin.replace(/\/$/, '');
     const res = await fetch(`${base}/api/public/showcase-feedback`);
-    if (!res.ok) return fallback;
-    const data = (await res.json()) as { brochureReviews?: BrochureFeedbackRow[]; welcomeKitImageUrl?: string };
-    const kitPath = data.welcomeKitImageUrl || '/brochure-assets/welcome-kit.svg';
+    if (!res.ok) return { brochureReviews: [] };
+    const data = (await res.json()) as { brochureReviews?: BrochureFeedbackRow[]; sampleTemplate?: CertificateTemplate };
     return {
       brochureReviews: Array.isArray(data.brochureReviews) ? data.brochureReviews.slice(0, 5) : [],
-      welcomeKitUrl: kitPath.startsWith('http') ? kitPath : `${base}${kitPath}`,
+      sampleTemplate: data.sampleTemplate,
     };
   } catch {
-    return fallback;
+    return { brochureReviews: [] };
   }
 }
 
@@ -70,30 +68,33 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
   const baseOrigin = origin ? origin.replace(/\/$/, '') : '';
   const showcase = await fetchShowcaseData(origin);
 
-  const [logoPngs, welcomeKitPng, officialCertPng] = await Promise.all([
+  const [logoPngs, officialCertPng] = await Promise.all([
     loadCompanyLogoPngs(origin).catch(() => ({} as Record<string, string>)),
-    showcase.welcomeKitUrl ? imageUrlToPng(showcase.welcomeKitUrl, 1200, 760).catch(() => '') : Promise.resolve(''),
-    renderOfficialSampleCertificatePng(course.brand).catch(() => ''),
+    renderOfficialSampleCertificatePng(course.brand, showcase.sampleTemplate, logo).catch(() => ''),
   ]);
   const sampleCertPng =
     officialCertPng ||
-    (baseOrigin ? await imageUrlToPng(`${baseOrigin}/brochure-assets/sample-certificate.svg`, 1200, 900).catch(() => '') : '');
+    (baseOrigin ? await svgUrlToPng(`${baseOrigin}/brochure-assets/sample-certificate.svg`, 1400, 1050).catch(() => '') : '');
   const topFeedback = showcase.brochureReviews;
 
-  // Certification Color Theme: Deep Navy, Royal Blue, Antique Gold, Warm Ivory & Parchment Cream
+  // EXACT OFFICIAL PBS CERTIFICATE BLUEPRINT COLOR THEME
+  // Sky-Ice Page Canvas (#EBF4FA), Soft Sky Sidebar (#CEE4F3), Warm Gold Divider (#D9B24C / #B68928),
+  // Deep Slate Navy Headings (#142B42), Blueprint Frame (#6D8FA8)
   const brand = course.brand;
-  const navy = '#0A1D30';
-  const navyMid = '#112E4D';
-  const ivory = '#FBF8F0';
-  const cream = '#EFE7D5';
+  const pageSky = '#EBF4FA';
+  const sidebarSky = '#CEE4F3';
+  const cardWhite = '#F7FBFE';
+  const navy = '#142B42';
   const blue = brand.primaryColor || '#176BB7';
-  const gold = brand.accentColor || '#D4A94D';
-  const goldDark = '#9C7422';
-  const slate = '#2F4A60';
-  const muted = '#536B7E';
+  const gold = '#D9B24C';
+  const goldTitle = '#B68928';
+  const borderBlue = '#7DA1BC';
+  const gridLine = '#CFE2F0';
+  const slate = '#2F4A63';
+  const muted = '#4A6780';
 
-  const margin = 16;
-  const width = 178;
+  const margin = 17;
+  const width = 176;
   const bottom = 250;
   const courseUrl = `${baseOrigin}/courses/${encodeURIComponent(course.id)}`;
   const exploreUrl = `${baseOrigin}/explore`;
@@ -116,11 +117,11 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
   const isHex = (v: string) => /^#[0-9a-f]{6}$/i.test(v);
 
   function fill(hex: string) {
-    const c = isHex(hex) ? hex : '#0A1D30';
+    const c = isHex(hex) ? hex : '#142B42';
     pdf.setFillColor(Number.parseInt(c.slice(1, 3), 16), Number.parseInt(c.slice(3, 5), 16), Number.parseInt(c.slice(5, 7), 16));
   }
   function stroke(hex: string) {
-    const c = isHex(hex) ? hex : '#D4A94D';
+    const c = isHex(hex) ? hex : '#7DA1BC';
     pdf.setDrawColor(Number.parseInt(c.slice(1, 3), 16), Number.parseInt(c.slice(3, 5), 16), Number.parseInt(c.slice(5, 7), 16));
   }
   function label(value: string, x: number, at: number, size: number, color: string, bold = false, align: 'left' | 'center' | 'right' = 'left') {
@@ -142,41 +143,48 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
     pdf.text(lines, x, top + size * 0.35278, { lineHeightFactor: 1.22 });
   }
 
-  // Certification-style prestige page frame
+  // Exact Certificate Blueprint Page Canvas (Sky-Ice + Subtle Blueprint Grid + Left Sky Strip + Gold Vertical Line + Slate Hairline Frame)
   function pageBackdrop(isCover = false) {
-    fill(ivory);
+    fill('#F4F8FB');
     pdf.rect(0, 0, 210, 297, 'F');
-    fill(blue);
-    pdf.rect(0, 0, 4.2, 297, 'F');
+    // Main Sky-Ice Certificate Sheet
+    fill(pageSky);
+    pdf.rect(7, 7, 196, 283, 'F');
+    // Subtle Blueprint Gridlines
+    stroke(gridLine);
+    pdf.setLineWidth(0.15);
+    for (let gx = 27; gx < 200; gx += 22) pdf.line(gx, 7, gx, 290);
+    for (let gy = 27; gy < 288; gy += 22) pdf.line(7, gy, 203, gy);
+    // Left Sky Sidebar Accent Strip + Gold Vertical Divider (Signature Certificate Motif)
+    const stripW = isCover ? 6 : 5;
+    fill(sidebarSky);
+    pdf.rect(7, 7, stripW, 283, 'F');
     fill(gold);
-    pdf.rect(4.2, 0, 1.2, 297, 'F');
-    stroke(gold);
-    pdf.setLineWidth(isCover ? 0.55 : 0.3);
-    pdf.rect(9, 7, 194, 283, 'S');
-    if (isCover) {
-      stroke(navy);
-      pdf.setLineWidth(0.25);
-      pdf.rect(10.6, 8.6, 190.8, 279.8, 'S');
-    }
+    pdf.rect(7 + stripW, 7, 1.1, 283, 'F');
+    // Outer Blueprint Hairline Frame
+    stroke(borderBlue);
+    pdf.setLineWidth(0.45);
+    pdf.rect(7, 7, 196, 283, 'S');
   }
 
   function innerHeader() {
     pageBackdrop(false);
-    fill(navy);
-    pdf.rect(5.4, 0, 204.6, 30, 'F');
+    fill(sidebarSky);
+    pdf.rect(13.1, 7, 189.9, 25, 'F');
     fill(gold);
-    pdf.rect(5.4, 30, 204.6, 1.1, 'F');
-    drawPdfBrand(pdf, margin, 5, 22, 19, logo);
-    fitted(brand.academyName.toUpperCase(), 42, 7.5, 118, 8, 10.5, '#FFFFFF', true);
-    fitted(recipient ? `${course.title}  |  Prepared for ${recipient.name}` : course.title, 42, 17, 118, 8, 7.8, '#D7E4F0');
-    fill(blue);
-    pdf.roundedRect(162, 8.5, 32, 11, 2, 2, 'F');
+    pdf.rect(13.1, 32, 189.9, 0.9, 'F');
+    drawPdfBrand(pdf, margin, 10, 19, 18, logo);
+    fitted(brand.academyName, 39, 12.2, 118, 7, 10.5, navy, true);
+    fitted(recipient ? `${course.title}  |  Prepared for ${recipient.name}` : course.title, 39, 20.5, 118, 7, 7.6, muted);
+    // Interactive APPLY ONLINE button
+    fill(navy);
+    pdf.roundedRect(161, 13.5, 32, 10.5, 2, 2, 'F');
     stroke(gold);
     pdf.setLineWidth(0.35);
-    pdf.roundedRect(162, 8.5, 32, 11, 2, 2, 'S');
-    label('APPLY ONLINE', 178, 15.2, 7, '#FFFFFF', true, 'center');
-    pdf.link(162, 8.5, 32, 11, { url: courseUrl });
-    y = 40;
+    pdf.roundedRect(161, 13.5, 32, 10.5, 2, 2, 'S');
+    label('APPLY ONLINE', 177, 20, 6.9, '#FFFFFF', true, 'center');
+    pdf.link(161, 13.5, 32, 10.5, { url: courseUrl });
+    y = 41;
   }
 
   function ensure(height: number) {
@@ -186,7 +194,7 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
     }
   }
 
-  function write(value: string, size = 9.6, bold = false, color = slate, indent = 0) {
+  function write(value: string, size = 9.5, bold = false, color = slate, indent = 0) {
     if (!value) return;
     pdf.setFont('helvetica', bold ? 'bold' : 'normal');
     pdf.setFontSize(size);
@@ -197,82 +205,83 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
       label(line, margin + indent, y, size, color, bold);
       y += leading;
     }
-    y += 2.6;
+    y += 2.5;
   }
 
   function section(titleText: string, subtitle?: string) {
-    ensure(subtitle ? 26 : 20);
-    y += 3;
+    ensure(subtitle ? 25 : 19);
+    y += 2.5;
     fill(gold);
-    pdf.rect(margin, y - 4.8, 14, 1.1, 'F');
-    label(titleText, margin, y + 1.5, 13, navy, true);
-    y += 5.5;
+    pdf.rect(margin, y - 4.5, 16, 1.1, 'F');
+    label(titleText.toUpperCase(), margin, y + 1.5, 11.8, goldTitle, true);
+    y += 5.2;
     if (subtitle) {
       label(subtitle, margin, y, 8.2, muted);
       y += 4.5;
     }
   }
 
-  // ==================== PAGE 1: EXECUTIVE CERTIFICATION-THEMED COVER ====================
+  // ==================== PAGE 1: CERTIFICATE BLUEPRINT THEME COVER (NO WELCOME KIT IMAGE) ====================
   function drawCoverPage() {
     pageBackdrop(true);
 
+    // Top Architectural Sky-Blue Split Header matching Official Certificate
+    fill(sidebarSky);
+    pdf.rect(14.1, 7, 188.9, 86, 'F');
+    fill(gold);
+    pdf.rect(14.1, 93, 188.9, 1.2, 'F');
+
+    drawPdfBrand(pdf, margin, 13, 22, 20, logo);
+    fitted(brand.academyName, 43, 15, 96, 8, 12.5, navy, true);
+    fitted(brand.tagline || 'BIM learning & professional practice', 43, 24.5, 96, 7, 7.8, muted);
+
+    // Gold Brochure Title (matching CERTIFICATE OF COMPLETION styling)
+    label('OFFICIAL COURSE BROCHURE', margin, 42, 9.2, goldTitle, true);
+    fitted(course.title, margin, 46, 122, 34, 21, navy, true);
+    fill(gold);
+    pdf.rect(margin, 81.5, 72, 1.2, 'F');
+    label(`${course.modules.length} Structured Modules  |  ${lessonCount} Practical Lessons  |  Live Industrial Mentorship`, margin, 88.5, 7.8, slate);
+
+    // Right Header Highlight Box
+    fill(cardWhite);
+    pdf.roundedRect(142, 15, 52, 71, 2.5, 2.5, 'F');
+    stroke(borderBlue);
+    pdf.setLineWidth(0.35);
+    pdf.roundedRect(142, 15, 52, 71, 2.5, 2.5, 'S');
+    fill(gold);
+    pdf.rect(142, 15, 52, 1.4, 'F');
+
+    label('PROGRAM SUMMARY', 168, 23, 6.8, goldTitle, true, 'center');
+    label('50+ Placed', 168, 32, 10.5, navy, true, 'center');
+    label('14+ Global AEC Firms', 168, 36.8, 6.6, muted, false, 'center');
+    stroke('#CBE0EE');
+    pdf.setLineWidth(0.25);
+    pdf.line(148, 40.5, 188, 40.5);
+
+    label('15+ Yrs Mentors', 168, 47.5, 9.2, navy, true, 'center');
+    label('Live Industrial Workflows', 168, 52, 6.5, muted, false, 'center');
+    pdf.line(148, 55.5, 188, 55.5);
+
+    label('INR 2,000 Kit FREE', 168, 62.5, 8.8, blue, true, 'center');
+    label('Pocket-Friendly Fee', 168, 67, 6.6, muted, false, 'center');
+
     fill(navy);
-    pdf.rect(5.4, 0, 204.6, 100, 'F');
-    fill(navyMid);
-    pdf.rect(134, 0, 76, 100, 'F');
-    fill(gold);
-    pdf.rect(5.4, 100, 204.6, 1.5, 'F');
-    stroke(gold);
-    pdf.setLineWidth(0.45);
-    pdf.line(134, 0, 134, 100);
+    pdf.roundedRect(147, 72, 42, 10, 2, 2, 'F');
+    label('APPLY ONLINE >', 168, 78.3, 6.8, '#F4D892', true, 'center');
+    pdf.link(147, 72, 42, 10, { url: courseUrl });
 
-    drawPdfBrand(pdf, margin, 9, 23, 21, logo);
-    fitted(brand.academyName.toUpperCase(), 43, 11, 88, 8, 11.2, '#FFFFFF', true);
-    fitted(brand.tagline || 'BIM learning & professional practice', 43, 21.5, 88, 7, 7.2, '#D7E5F2');
+    y = 100;
 
-    fill(gold);
-    pdf.roundedRect(margin, 35, 56, 6.2, 3, 3, 'F');
-    label((course.category || 'BIM PROFESSIONAL PROGRAM').toUpperCase().slice(0, 28), margin + 28, 39.3, 6.6, navy, true, 'center');
-
-    fitted(course.title, margin, 45, 114, 38, 20.5, '#FFFFFF', true);
-    label(`${course.modules.length} Structured Modules  |  ${lessonCount} Practical Lessons  |  Live Industrial Mentorship`, margin, 92, 7.8, '#D7E5F2');
-
-    // Right Cover Pillar
-    label('OFFICIAL COURSE BROCHURE', 172, 15, 6.8, gold, true, 'center');
-    stroke(gold);
-    pdf.setLineWidth(0.35);
-    pdf.line(144, 18, 200, 18);
-
-    label('FREE WELCOME KIT', 172, 27.5, 8.2, '#FFFFFF', true, 'center');
-    label('WORTH INR 2,000', 172, 36.5, 12.5, gold, true, 'center');
-    const kitBullets = [
-      'PBS Branded Laptop Backpack',
-      'Insulated Bottle & Tumbler',
-      'Leather Diary & Metal Pen',
-      'USB Pen Drive & Gift Box',
-    ];
-    kitBullets.forEach((item, idx) => {
-      label(`+ ${item}`, 140, 47 + idx * 7, 7.2, '#E8F0F7');
-    });
-
-    fill(blue);
-    pdf.roundedRect(140, 77, 62, 16, 2.5, 2.5, 'F');
-    stroke(gold);
-    pdf.setLineWidth(0.35);
-    pdf.roundedRect(140, 77, 62, 16, 2.5, 2.5, 'S');
-    label('EXPLORE & APPLY ONLINE', 171, 84.2, 6.8, '#FFFFFF', true, 'center');
-    label('Tap here for live batches', 171, 89.5, 6.3, '#F2D488', false, 'center');
-    pdf.link(140, 77, 62, 16, { url: courseUrl });
-
-    y = 107;
-
+    // Personalized Student Banner
     if (recipient) {
-      fill(cream);
+      fill(cardWhite);
       pdf.roundedRect(margin, y, width, 18.5, 2, 2, 'F');
+      stroke(borderBlue);
+      pdf.setLineWidth(0.3);
+      pdf.roundedRect(margin, y, width, 18.5, 2, 2, 'S');
       fill(gold);
-      pdf.rect(margin, y, 2.5, 18.5, 'F');
-      label('PREPARED EXCLUSIVELY FOR', margin + 6.5, y + 5.2, 6.5, goldDark, true);
+      pdf.rect(margin, y, 2.4, 18.5, 'F');
+      label('PREPARED EXCLUSIVELY FOR', margin + 6.5, y + 5.2, 6.5, goldTitle, true);
       label(recipient.name, margin + 6.5, y + 11.4, 11.2, navy, true);
       const meta = [recipient.email, recipient.phone, recipient.qualification].filter(Boolean).join('  |  ');
       if (meta) label(meta, margin + 6.5, y + 16.4, 7.1, slate);
@@ -280,96 +289,93 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
       y += 22.5;
     }
 
-    // Executive KPI Strip
-    const stats = [
-      { num: '50+', title: 'Students Placed', sub: '14+ Top AEC Firms' },
-      { num: '15+ Yrs', title: 'Industry Mentors', sub: 'Live Project Delivery' },
-      { num: 'INR 2,000', title: 'Welcome Kit Free', sub: 'Full Branded Gift Set' },
-      { num: 'Pocket Fee', title: 'Smart Career ROI', sub: 'vs. INR 2.5L+ Programs' },
-    ];
-    const colW = width / 4;
-    stroke(gold);
-    pdf.setLineWidth(0.5);
-    pdf.line(margin, y, margin + width, y);
-    stats.forEach((c, i) => {
-      const x = margin + i * colW;
-      if (i > 0) {
-        stroke('#D5C7A3');
-        pdf.setLineWidth(0.25);
-        pdf.line(x, y + 3, x, y + 19.5);
-      }
-      label(c.num, x + colW / 2, y + 8.5, 11.5, i === 0 || i === 3 ? blue : navy, true, 'center');
-      label(c.title, x + colW / 2, y + 14, 7.5, navy, true, 'center');
-      label(c.sub, x + colW / 2, y + 18.6, 6.2, muted, false, 'center');
-    });
-    stroke('#D5C7A3');
-    pdf.setLineWidth(0.35);
-    pdf.line(margin, y + 21.5, margin + width, y + 21.5);
-    y += 26;
+    // Exact Official PBS Certificate Highlight Right on Cover (Full Crisp 4:3 Render matching image_45355f.jpg)
+    label('OFFICIAL VERIFIED PBS CERTIFICATE OF COMPLETION (SAMPLE)', margin, y, 7.8, goldTitle, true);
+    y += 3;
+    const certBoxH = 88;
+    fill(cardWhite);
+    pdf.roundedRect(margin, y, width, certBoxH, 2.5, 2.5, 'F');
+    stroke(borderBlue);
+    pdf.setLineWidth(0.45);
+    pdf.roundedRect(margin, y, width, certBoxH, 2.5, 2.5, 'S');
 
-    // Executive Branded Welcome Kit Feature Card (Studio Photo + Details Side-by-Side)
-    const kitCardH = 74;
-    fill(navy);
-    pdf.roundedRect(margin, y, width, kitCardH, 3, 3, 'F');
-    stroke(gold);
-    pdf.setLineWidth(0.55);
-    pdf.roundedRect(margin, y, width, kitCardH, 3, 3, 'S');
-
-    const kitImgW = 86;
-    const kitImgH = 66;
-    if (welcomeKitPng) {
-      fill('#CBC4BC');
-      pdf.roundedRect(margin + 4, y + 4, kitImgW, kitImgH, 2, 2, 'F');
-      fitPdfImage(pdf, welcomeKitPng, margin + 4, y + 4, kitImgW, kitImgH);
-      stroke(gold);
-      pdf.setLineWidth(0.35);
-      pdf.roundedRect(margin + 4, y + 4, kitImgW, kitImgH, 2, 2, 'S');
+    const imgW = 106;
+    const imgH = 79.5; // Exact 4:3 aspect ratio matching official certificate
+    if (sampleCertPng) {
+      fitPdfImage(pdf, sampleCertPng, margin + 4, y + 4.2, imgW, imgH);
+      stroke(borderBlue);
+      pdf.setLineWidth(0.3);
+      pdf.rect(margin + 4, y + 4.2, imgW, imgH, 'S');
     }
 
-    const kx = margin + kitImgW + 9;
-    const kw = width - kitImgW - 13;
-    fill(gold);
-    pdf.roundedRect(kx, y + 6, 48, 5.5, 2.5, 2.5, 'F');
-    label('WORTH INR 2,000 FREE', kx + 24, y + 9.8, 6.2, navy, true, 'center');
-    fitted('Official PBS Branded Executive Welcome Kit', kx, y + 14.5, kw, 14, 11.2, '#FFFFFF', true);
-    const kitItems = [
-      'PBS Branded Matte-Black Laptop Backpack',
-      'Laser-Engraved Insulated Steel Bottle & Tumbler',
-      'Executive Leather Diary & Metal Pen',
-      'Branded USB Pen Drive (Revit Templates & Families)',
-      'Official PBS Gift Box, Keychain & Desk Stand',
+    const tx = margin + imgW + 8.5;
+    const tw = width - imgW - 12.5;
+    label('VERIFIED CREDENTIAL', tx, y + 11, 7.6, goldTitle, true);
+    const certPoints = [
+      'Exact official Pragmatic BIM Solution blueprint certificate awarded on completion.',
+      'Unique PBS-CERT credential ID verifiable online by global AEC recruiters.',
+      'Official PBS Authorized Record seal & dual academic signatories.',
+      'One-click LinkedIn Licenses & Certifications integration.',
     ];
-    kitItems.forEach((line, idx) => {
-      fitted(`+ ${line}`, kx, y + 29 + idx * 7.2, kw, 7, 7.2, '#E6EFF8', false);
+    let cy = y + 17;
+    certPoints.forEach((pt) => {
+      fill(gold);
+      pdf.rect(tx, cy + 1.2, 2.2, 2.2, 'F');
+      fitted(pt, tx + 4.5, cy, tw - 4.5, 13, 7.4, navy, false);
+      cy += 13.5;
     });
-    label('Included FREE with every enrolled PBS course', kx, y + kitCardH - 5.5, 6.8, gold, true);
-    y += kitCardH + 6;
+    fill(blue);
+    pdf.roundedRect(tx, y + certBoxH - 13, tw, 9, 1.8, 1.8, 'F');
+    label('EXPLORE COURSES >', tx + tw / 2, y + certBoxH - 7.3, 6.7, '#FFFFFF', true, 'center');
+    pdf.link(tx, y + certBoxH - 13, tw, 9, { url: exploreUrl });
+    y += certBoxH + 6;
 
-    // Interactive Quick-Action Buttons on Cover
-    if (y + 13 < bottom) {
+    // Clean Text-Only Free ₹2,000 Welcome Kit Strip (NO Welcome Kit Image)
+    fill(sidebarSky);
+    pdf.roundedRect(margin, y, width, 20, 2, 2, 'F');
+    stroke(borderBlue);
+    pdf.setLineWidth(0.35);
+    pdf.roundedRect(margin, y, width, 20, 2, 2, 'S');
+    fill(gold);
+    pdf.rect(margin, y, 2.6, 20, 'F');
+    label('FREE OFFICIAL PBS WELCOME KIT WORTH INR 2,000 — INCLUDED WITH ENROLLMENT', margin + 6.5, y + 6.5, 7.5, goldTitle, true);
+    fitted(
+      'Includes PBS Branded Laptop Backpack, Insulated Steel Bottle, Executive Diary, Metal Pen & Branded USB Pen Drive loaded with Revit Templates & Families — zero extra cost.',
+      margin + 6.5,
+      y + 10.2,
+      width - 11,
+      9,
+      7.6,
+      navy,
+      false
+    );
+    y += 24;
+
+    // Interactive Quick-Action Links
+    if (y + 12 < bottom) {
       const actions = [
-        { text: 'VIEW COURSE ONLINE >', link: courseUrl, bg: blue, fg: '#FFFFFF' },
-        { text: 'WATCH PORTRAIT VIDEOS >', link: exploreUrl, bg: navy, fg: gold },
-        { text: 'EMAIL ADMISSIONS >', link: mailtoUrl, bg: cream, fg: navy },
+        { text: 'VIEW COURSE & SYLLABUS >', link: courseUrl, bg: navy, fg: '#FFFFFF' },
+        { text: 'WATCH STUDENT VIDEOS >', link: exploreUrl, bg: blue, fg: '#FFFFFF' },
+        { text: 'EMAIL ADMISSIONS >', link: mailtoUrl, bg: cardWhite, fg: navy },
       ];
       const gap = 4;
       const btnW = (width - gap * 2) / 3;
       actions.forEach((act, idx) => {
         const bx = margin + idx * (btnW + gap);
         fill(act.bg);
-        pdf.roundedRect(bx, y, btnW, 11, 2, 2, 'F');
+        pdf.roundedRect(bx, y, btnW, 10.5, 2, 2, 'F');
         stroke(gold);
         pdf.setLineWidth(0.35);
-        pdf.roundedRect(bx, y, btnW, 11, 2, 2, 'S');
-        label(act.text, bx + btnW / 2, y + 7, 7.1, act.fg, true, 'center');
-        pdf.link(bx, y, btnW, 11, { url: act.link });
+        pdf.roundedRect(bx, y, btnW, 10.5, 2, 2, 'S');
+        label(act.text, bx + btnW / 2, y + 6.7, 7, act.fg, true, 'center');
+        pdf.link(bx, y, btnW, 10.5, { url: act.link });
       });
       y += 14;
     }
   }
 
-  // ==================== PAGE 2: ALIGNED 14 COMPANIES + OFFICIAL REAL PBS CERTIFICATE ====================
-  function drawPlacementsAndCertificatePage() {
+  // ==================== PAGE 2: ALIGNED 14 COMPANIES + FEE COMPARISON + TOP 5 REVIEWS ====================
+  function drawPlacementsAndOutcomesPage() {
     pdf.addPage();
     innerHeader();
 
@@ -387,10 +393,10 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
     const totalGridH = rows.length * cellH + (rows.length - 1) * cellGap + pad * 2;
     ensure(totalGridH + 6);
 
-    fill('#FFFFFF');
+    fill(cardWhite);
     pdf.roundedRect(margin, y, width, totalGridH, 2.5, 2.5, 'F');
-    stroke(gold);
-    pdf.setLineWidth(0.45);
+    stroke(borderBlue);
+    pdf.setLineWidth(0.4);
     pdf.roundedRect(margin, y, width, totalGridH, 2.5, 2.5, 'S');
 
     const cols5W = (width - pad * 2 - cellGap * 4) / 5;
@@ -402,10 +408,10 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
 
       rowItems.forEach((firm, cIdx) => {
         const cx = startX + cIdx * (cols5W + cellGap);
-        fill('#FBF9F4');
+        fill('#FFFFFF');
         pdf.roundedRect(cx, ry, cols5W, cellH, 1.8, 1.8, 'F');
-        stroke('#E2D9C2');
-        pdf.setLineWidth(0.22);
+        stroke('#C4D9E8');
+        pdf.setLineWidth(0.25);
         pdf.roundedRect(cx, ry, cols5W, cellH, 1.8, 1.8, 'S');
 
         const png = logoPngs[firm.id];
@@ -414,7 +420,7 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
         } else {
           label(firm.name.slice(0, 12).toUpperCase(), cx + cols5W / 2, ry + 9.2, 7, firm.accent, true, 'center');
         }
-        stroke('#ECE4D0');
+        stroke('#DCEAF4');
         pdf.setLineWidth(0.2);
         pdf.line(cx + 3, ry + 14.8, cx + cols5W - 3, ry + 14.8);
         label(firm.name, cx + cols5W / 2, ry + 19.2, 6.4, navy, true, 'center');
@@ -422,88 +428,79 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
     });
     y += totalGridH + 7;
 
-    // Official PBS Verified Certificate (Exact PBS-CERT layout rendered live!)
-    section('Official PBS Certificate of Completion', 'Exact official Pragmatic BIM Solution credential awarded upon verified completion & assessment.');
-
-    const certBlockH = 80;
-    ensure(certBlockH + 8);
-    fill(cream);
-    pdf.roundedRect(margin, y, width, certBlockH, 2.5, 2.5, 'F');
-    stroke(gold);
-    pdf.setLineWidth(0.5);
-    pdf.roundedRect(margin, y, width, certBlockH, 2.5, 2.5, 'S');
-
-    const imgW = 96;
-    const imgH = 72; // True 4:3 aspect ratio matching official PBS certificate
-    if (sampleCertPng) {
-      fill('#FFFFFF');
-      pdf.roundedRect(margin + 4, y + 4, imgW, imgH, 1.5, 1.5, 'F');
-      fitPdfImage(pdf, sampleCertPng, margin + 4, y + 4, imgW, imgH);
-      stroke(gold);
-      pdf.setLineWidth(0.35);
-      pdf.roundedRect(margin + 4, y + 4, imgW, imgH, 1.5, 1.5, 'S');
-    }
-
-    const tx = margin + imgW + 9;
-    const tw = width - imgW - 13;
-    label('OFFICIAL CREDENTIAL FEATURES', tx, y + 11, 7.5, goldDark, true);
-    const certPoints = [
-      'Official PBS architectural blueprint design with PBS Authorized Record seal.',
-      'Unique PBS-CERT credential reference verifiable online at student.pragmaticbim.com.',
-      'Direct one-click Add-to-LinkedIn credential sharing for AEC recruiters.',
-      'Documents verified training duration, course specialization & academic authorization.',
-    ];
-    let cy = y + 16.5;
-    certPoints.forEach((pt) => {
-      fitted(`+ ${pt}`, tx, cy, tw, 12, 7.4, navy, false);
-      cy += 12.6;
-    });
-    fill(navy);
-    pdf.roundedRect(tx, y + certBlockH - 12.5, tw, 8.5, 1.8, 1.8, 'F');
-    label('EXPLORE COURSES & CREDENTIALS >', tx + tw / 2, y + certBlockH - 7, 6.4, gold, true, 'center');
-    pdf.link(tx, y + certBlockH - 12.5, tw, 8.5, { url: exploreUrl });
-    y += certBlockH + 7;
-
-    // Industry Tool Stack & Mastery Ribbon
-    ensure(23);
-    fill(navy);
-    pdf.roundedRect(margin, y, width, 20, 2, 2, 'F');
+    // Industry Tool Stack & Live Workflows Ribbon (Certificate Sky + Gold Accent)
+    ensure(22);
+    fill(sidebarSky);
+    pdf.roundedRect(margin, y, width, 19.5, 2, 2, 'F');
+    stroke(borderBlue);
+    pdf.setLineWidth(0.35);
+    pdf.roundedRect(margin, y, width, 19.5, 2, 2, 'S');
     fill(gold);
-    pdf.rect(margin, y, 2.2, 20, 'F');
-    label('LIVE INDUSTRIAL WORKFLOWS & CAREER PREPARATION COVERED AT PBS', margin + 6, y + 6.2, 7.2, gold, true);
+    pdf.rect(margin, y, 2.4, 19.5, 'F');
+    label('LIVE INDUSTRIAL WORKFLOWS & CAREER PREPARATION COVERED AT PBS', margin + 6.5, y + 6, 7.2, goldTitle, true);
     fitted(
       'Autodesk Revit (MEP / Arch / Struct)  |  Navisworks Clash Detection  |  LOD 350-400 Modeling  |  Shop Drawings & BOQ  |  ISO 19650 Standards  |  BIM Automation & Portfolio Review  |  Mock Interviews & Job Alerts',
-      margin + 6,
-      y + 10.2,
+      margin + 6.5,
+      y + 10,
       width - 10,
       9,
       7.4,
-      '#EDF4FA',
+      navy,
       false
     );
     y += 24;
+  }
+
+  function drawQuickFacts() {
+    const entries: [string, string][] = [
+      ['Skill Level', course.page.level || 'Beginner to Industry-Ready'],
+      ['Format & Schedule', course.page.duration || course.schedule || 'Live + Recorded Practical Training'],
+      ['Program Depth', `${course.modules.length} Modules  |  ${lessonCount} Lessons`],
+    ];
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(8.8);
+    const cell = width / 3;
+    const lines = entries.map(([, v]) => pdf.splitTextToSize(clean(v), cell - 8) as string[]);
+    const height = Math.max(...lines.map((v) => v.length)) * 4 + 12;
+    ensure(height + 5);
+    fill(cardWhite);
+    pdf.roundedRect(margin, y - 1, width, height, 2, 2, 'F');
+    stroke(borderBlue);
+    pdf.setLineWidth(0.3);
+    pdf.roundedRect(margin, y - 1, width, height, 2, 2, 'S');
+    entries.forEach(([name], index) => {
+      const x = margin + index * cell + 4.5;
+      if (index > 0) {
+        stroke('#C8DCEA');
+        pdf.setLineWidth(0.25);
+        pdf.line(margin + index * cell, y + 2, margin + index * cell, y + height - 4);
+      }
+      label(name.toUpperCase(), x, y + 4, 6.6, goldTitle, true);
+      lines[index].forEach((line, n) => label(line, x, y + 10 + n * 4, 8.8, navy, true));
+    });
+    y += height + 6;
   }
 
   function drawFeeComparison() {
     const hasDiscount = Boolean(course.price.discount);
     const offer = hasDiscount
       ? `Regular fee ${amount(course.fee)}  |  ${course.price.promotionTitle}  |  Save ${amount(course.price.discount)} + FREE Welcome Kit worth INR 2,000.`
-      : 'Pocket-friendly transparent course fee + FREE Branded Welcome Kit (Backpack, Bottle, Diary, Tumbler, Pen & USB Pen Drive) worth INR 2,000.';
+      : 'Pocket-friendly transparent course fee + FREE Official PBS Welcome Kit worth INR 2,000 included on enrollment.';
     const lines = pdf.splitTextToSize(clean(offer), width - 14) as string[];
     const height = 34 + lines.length * 3.8;
     ensure(height + 6);
 
-    fill(cream);
+    fill(sidebarSky);
     pdf.roundedRect(margin, y - 1, width, height, 2.5, 2.5, 'F');
-    stroke(gold);
-    pdf.setLineWidth(0.5);
+    stroke(borderBlue);
+    pdf.setLineWidth(0.45);
     pdf.roundedRect(margin, y - 1, width, height, 2.5, 2.5, 'S');
     fill(gold);
-    pdf.rect(margin, y - 1, 2.6, height, 'F');
+    pdf.rect(margin, y - 1, 2.8, height, 'F');
 
-    label('POCKET-FRIENDLY COURSE FEE  (INCLUDES FREE INR 2,000 WELCOME KIT)', margin + 7, y + 5.5, 7.2, goldDark, true);
-    label(amount(course.price.total), margin + 7, y + 17.5, 20, blue, true);
-    label('vs. INR 2,50,000+ typical market programs', margin + width - 6, y + 15.5, 8.2, muted, true, 'right');
+    label('POCKET-FRIENDLY COURSE FEE  (INCLUDES FREE INR 2,000 WELCOME KIT)', margin + 7, y + 5.5, 7.2, goldTitle, true);
+    label(amount(course.price.total), margin + 7, y + 17.5, 20, navy, true);
+    label('vs. INR 2,50,000+ typical market programs', margin + width - 6, y + 15.5, 8.2, slate, true, 'right');
     lines.forEach((line, i) => label(line, margin + 7, y + 25.5 + i * 3.8, 7.8, slate));
     y += height + 7;
   }
@@ -524,7 +521,7 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
 
     section(
       topFeedback.length ? `Top ${items.length} Student Reviews & Placement Stories` : 'Student Outcomes & Placement Stories',
-      'Verified text feedback curated by Pragmatic BIM Solution.'
+      'Verified alumni reviews curated by Pragmatic BIM Solution.'
     );
 
     items.forEach((fb) => {
@@ -539,17 +536,17 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
       const cardH = 16 + trimmedLines.length * 3.7 + (hasPlacement ? 5.5 : 0);
       ensure(cardH + 5);
 
-      fill('#FFFFFF');
+      fill(cardWhite);
       pdf.roundedRect(margin, y, width, cardH, 2, 2, 'F');
-      stroke('#DECFA8');
+      stroke('#B4CDE0');
       pdf.setLineWidth(0.35);
       pdf.roundedRect(margin, y, width, cardH, 2, 2, 'S');
-      fill(blue);
-      pdf.rect(margin, y, 2, cardH, 'F');
+      fill(gold);
+      pdf.rect(margin, y, 2.2, cardH, 'F');
 
       const stars = `${'*'.repeat(Math.max(1, Math.min(5, fb.rating)))} (${fb.rating}/5)`;
       label(fb.studentName, margin + 6, y + 6, 9, navy, true);
-      label(stars, margin + width - 5, y + 6, 7.6, goldDark, true, 'right');
+      label(stars, margin + width - 5, y + 6, 7.6, goldTitle, true, 'right');
 
       const courseMeta = [fb.qualification, fb.courseTitle, fb.completedAt ? `Completed ${fb.completedAt}` : ''].filter(Boolean).join('  |  ');
       label(courseMeta, margin + 6, y + 10.6, 7, muted);
@@ -565,40 +562,15 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
       y += cardH + 4;
     });
 
-    ensure(12);
+    ensure(11);
     label('Watch our Top 5 Portrait Student Video Testimonials online on Explore Courses ->', margin, y + 3, 8.2, blue, true);
-    pdf.link(margin, y - 1, 140, 7, { url: exploreUrl });
+    pdf.link(margin, y - 1, 145, 7, { url: exploreUrl });
     y += 9;
-  }
-
-  function drawQuickFacts() {
-    const entries: [string, string][] = [
-      ['Skill Level', course.page.level || 'Beginner to Industry-Ready'],
-      ['Format & Schedule', course.page.duration || course.schedule || 'Live + Recorded Practical Training'],
-      ['Program Depth', `${course.modules.length} Modules  |  ${lessonCount} Lessons`],
-    ];
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(8.8);
-    const cell = width / 3;
-    const lines = entries.map(([, v]) => pdf.splitTextToSize(clean(v), cell - 8) as string[]);
-    const height = Math.max(...lines.map((v) => v.length)) * 4 + 12;
-    ensure(height + 5);
-    fill('#EFF4F9');
-    pdf.roundedRect(margin, y - 1, width, height, 2, 2, 'F');
-    stroke('#D2DFEC');
-    pdf.setLineWidth(0.25);
-    pdf.roundedRect(margin, y - 1, width, height, 2, 2, 'S');
-    entries.forEach(([name], index) => {
-      const x = margin + index * cell + 4.5;
-      label(name.toUpperCase(), x, y + 4, 6.6, muted, true);
-      lines[index].forEach((line, n) => label(line, x, y + 10 + n * 4, 8.8, navy, true));
-    });
-    y += height + 6;
   }
 
   // ==================== BUILD FULL DOCUMENT ====================
   drawCoverPage();
-  drawPlacementsAndCertificatePage();
+  drawPlacementsAndOutcomesPage();
   drawQuickFacts();
   drawFeeComparison();
   drawTopFiveFeedback();
@@ -628,7 +600,7 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
   section('Detailed Course Curriculum');
   for (const [index, module] of course.modules.entries()) {
     ensure(30);
-    write(`${String(index + 1).padStart(2, '0')}  ${module.title}`, 11.2, true, blue);
+    write(`${String(index + 1).padStart(2, '0')}  ${module.title}`, 11.2, true, navy);
     if (module.summary) write(module.summary, 9.4);
     for (const item of module.objectives) write(`- ${item}`, 8.8, false, slate, 2);
     for (const [n, lesson] of module.lessons.entries()) {
@@ -639,7 +611,7 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
 
   section('Start Your BIM Career with Pragmatic BIM Solution');
   write(
-    `This personalized brochure${recipient ? ` for ${recipient.name}` : ''} includes our FREE Branded Executive Welcome Kit worth INR 2,000 and pocket-friendly fee structure.`,
+    `This personalized brochure${recipient ? ` for ${recipient.name}` : ''} includes our FREE Welcome Kit worth INR 2,000, verified PBS Certificate of Completion, and pocket-friendly fee structure.`,
     9.4
   );
   ensure(14);
@@ -662,18 +634,18 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
     if (i === pages) {
       fitPdfImage(pdf, qr, margin, 257, 18, 18);
       pdf.link(margin, 257, 18, 18, { url: courseUrl });
-      label('Scan or Tap to Explore & Enroll', margin + 23, 263.5, 9, blue, true);
+      label('Scan or Tap to Explore & Enroll', margin + 23, 263.5, 9, navy, true);
       label('Opens live batch schedule, portrait video reviews & enrollment form', margin + 23, 270, 7.2, muted);
       pdf.link(margin + 23, 258, 110, 16, { url: courseUrl });
     } else {
       label('50+ Placed  |  15+ Yrs Industry Mentors  |  Official PBS Certification', margin, 264.5, 7.8, navy, true);
-      label('Pocket-Friendly Fee + FREE Branded Welcome Kit Worth INR 2,000 (Backpack, Bottle, Diary, Tumbler & USB)', margin, 270.5, 6.9, muted);
+      label('Pocket-Friendly Fee + FREE Official Welcome Kit Worth INR 2,000 Included', margin, 270.5, 6.9, muted);
     }
     stroke(gold);
-    pdf.setLineWidth(0.35);
-    pdf.line(margin, 282, 194, 282);
+    pdf.setLineWidth(0.4);
+    pdf.line(margin, 282, 193, 282);
     label(recipient ? `${brand.supportEmail}  |  Prepared for ${recipient.name}` : brand.supportEmail, margin, 287.2, 7, muted);
-    label(`Page ${i} of ${pages}`, 194, 287.2, 7, muted, false, 'right');
+    label(`Page ${i} of ${pages}`, 193, 287.2, 7, muted, false, 'right');
   }
 
   pdf.setProperties({
