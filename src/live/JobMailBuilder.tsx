@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Briefcase, Link2, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Briefcase, Link2, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { messageFrom, send } from './api';
 import { HIRING_COMPANIES } from './company-logos';
+import { extractJobDetailsFromText } from './job-extract';
 import { Button, Field, FormError, Input } from './ui';
 import './job-mail.css';
 
@@ -14,6 +15,7 @@ export interface JobPostingDraft {
   location: string;
   website: string;
   logoUrl: string;
+  applyEmail: string;
   summary: string;
   linkedinUrl: string;
   linkedinAuthor: string;
@@ -31,6 +33,7 @@ export function createEmptyJob(): JobPostingDraft {
     location: '',
     website: '',
     logoUrl: '',
+    applyEmail: '',
     summary: '',
     linkedinUrl: '',
     linkedinAuthor: '',
@@ -72,7 +75,7 @@ function previewLogoSrc(job: JobPostingDraft): string {
 
 export function serializeJobUpdateMessage(jobs: JobPostingDraft[], introNote: string): string {
   const blocks = jobs
-    .filter((job) => job.company.trim() || job.position.trim() || job.linkedinUrl.trim())
+    .filter((job) => job.company.trim() || job.position.trim() || job.linkedinUrl.trim() || job.linkedinPost.trim())
     .map((job) => {
       const lines = ['[[PBS_JOB_START]]'];
       if (job.company.trim()) lines.push(`Company: ${job.company.trim()}`);
@@ -83,11 +86,16 @@ export function serializeJobUpdateMessage(jobs: JobPostingDraft[], introNote: st
       if (website) lines.push(`Website: ${/^https?:\/\//i.test(website) ? website : `https://${website}`}`);
       const logo = resolveJobLogoTemplateUrl(job);
       if (logo) lines.push(`Logo: ${logo}`);
+      if (job.applyEmail.trim()) lines.push(`ApplyEmail: ${job.applyEmail.trim()}`);
       if (job.summary.trim()) lines.push(`Summary: ${job.summary.trim()}`);
       if (job.linkedinUrl.trim()) lines.push(`LinkedIn: ${job.linkedinUrl.trim()}`);
       if (job.linkedinAuthor.trim()) lines.push(`LinkedInAuthor: ${job.linkedinAuthor.trim()}`);
-      if (job.linkedinPost.trim()) lines.push(`LinkedInPost: ${job.linkedinPost.trim()}`);
       if (job.linkedinImage.trim()) lines.push(`LinkedInImage: ${job.linkedinImage.trim()}`);
+      if (job.linkedinPost.replace(/^\n+|\n+$/g, '')) {
+        lines.push('[[PBS_POST_START]]');
+        lines.push(job.linkedinPost.replace(/\r\n?/g, '\n').replace(/^\n+|\n+$/g, ''));
+        lines.push('[[PBS_POST_END]]');
+      }
       lines.push('[[PBS_JOB_END]]');
       return lines.join('\n');
     });
@@ -105,6 +113,24 @@ export function suggestJobSubject(jobs: JobPostingDraft[]): string {
   }
   const companies = [...new Set(filled.map((j) => j.company.trim()).filter(Boolean))].slice(0, 3).join(', ');
   return `${filled.length} New BIM Job Updates${companies ? `: ${companies}` : ''}`.slice(0, 155);
+}
+
+interface FetchedJobResponse {
+  url: string;
+  isLinkedIn: boolean;
+  author: string;
+  headline: string;
+  text: string;
+  imageUrl: string;
+  company: string;
+  position: string;
+  experience: string;
+  location: string;
+  website: string;
+  applyEmail: string;
+  allEmails: string[];
+  summary: string;
+  note: string;
 }
 
 export function JobMailBuilder({
@@ -141,23 +167,28 @@ export function JobMailBuilder({
     });
   }
 
-  async function fetchLinkedIn(job: JobPostingDraft) {
-    if (!job.linkedinUrl.trim()) {
-      setFetchError('Paste a LinkedIn post link first.');
+  async function fetchFromUrl(job: JobPostingDraft) {
+    const sourceUrl = job.linkedinUrl.trim() || job.website.trim();
+    if (!sourceUrl) {
+      setFetchError('Paste a LinkedIn post link or job URL first.');
       return;
     }
     setFetchingId(job.id);
     setFetchError('');
     try {
-      const result = await send<{ url: string; author: string; headline: string; text: string; imageUrl: string; note: string }>(
-        '/admin/mail/fetch-linkedin',
-        { url: job.linkedinUrl.trim() }
-      );
+      const result = await send<FetchedJobResponse>('/admin/mail/fetch-job', { url: sourceUrl });
       updateJob(job.id, {
         linkedinUrl: result.url || job.linkedinUrl,
         linkedinAuthor: result.author || job.linkedinAuthor || job.company,
         linkedinPost: result.text || job.linkedinPost,
         linkedinImage: result.imageUrl || job.linkedinImage,
+        company: job.company.trim() || result.company,
+        position: job.position.trim() || result.position,
+        experience: job.experience.trim() || result.experience,
+        location: job.location.trim() || result.location,
+        website: job.website.trim() || result.website,
+        applyEmail: job.applyEmail.trim() || result.applyEmail,
+        summary: job.summary.trim() || result.summary,
       });
       setFetchNotes((prev) => ({ ...prev, [job.id]: result.note }));
     } catch (problem) {
@@ -165,6 +196,40 @@ export function JobMailBuilder({
     } finally {
       setFetchingId('');
     }
+  }
+
+  function extractFromPastedPost(job: JobPostingDraft) {
+    if (!job.linkedinPost.trim()) {
+      setFetchError('Paste the LinkedIn post or job description text first.');
+      return;
+    }
+    setFetchError('');
+    const extracted = extractJobDetailsFromText(job.linkedinPost, {
+      url: job.linkedinUrl || job.website,
+      author: job.linkedinAuthor || job.company,
+    });
+    updateJob(job.id, {
+      company: job.company.trim() || extracted.company,
+      position: job.position.trim() || extracted.position,
+      experience: job.experience.trim() || extracted.experience,
+      location: job.location.trim() || extracted.location,
+      website: job.website.trim() || extracted.website,
+      applyEmail: job.applyEmail.trim() || extracted.applyEmail,
+      summary: job.summary.trim() || extracted.summary,
+    });
+    const found = [
+      extracted.applyEmail && `Email: ${extracted.applyEmail}`,
+      extracted.summary && 'Skills/highlights',
+      extracted.experience && `Exp: ${extracted.experience}`,
+      extracted.location && `Location: ${extracted.location}`,
+      extracted.website && `Website: ${extracted.website}`,
+    ].filter(Boolean);
+    setFetchNotes((prev) => ({
+      ...prev,
+      [job.id]: found.length
+        ? `Auto-extracted from post text → ${found.join(' · ')}.`
+        : 'Scanned post text. Review or fill any remaining fields manually.',
+    }));
   }
 
   return (
@@ -200,7 +265,7 @@ export function JobMailBuilder({
                 <div>
                   <strong>Job Opening #{index + 1}</strong>
                   <p className="pbs-muted pbs-small">
-                    Company logo, role details &amp; LinkedIn post card render directly inside the email.
+                    Fetch from any LinkedIn post or Job URL — auto-fills skills, apply email, role details &amp; preserves exact post formatting.
                   </p>
                 </div>
               </div>
@@ -208,6 +273,59 @@ export function JobMailBuilder({
                 <Button quiet onClick={() => onChange(jobs.filter((item) => item.id !== job.id))}>
                   <Trash2 size={14} /> Remove
                 </Button>
+              )}
+            </div>
+
+            <div className="pbs-job-linkedin-box">
+              <div className="pbs-job-linkedin-badge">
+                <span>in</span> Auto-Fetch from LinkedIn Post or Any Job URL
+              </div>
+              <div className="pbs-job-linkedin-row">
+                <Input
+                  label="LinkedIn post link or Job page URL"
+                  type="url"
+                  value={job.linkedinUrl}
+                  maxLength={500}
+                  placeholder="https://www.linkedin.com/posts/... or https://company.com/careers/..."
+                  onChange={(e) => updateJob(job.id, { linkedinUrl: e.target.value })}
+                />
+                <Button
+                  quiet
+                  disabled={fetchingId === job.id || (!job.linkedinUrl.trim() && !job.website.trim())}
+                  onClick={() => void fetchFromUrl(job)}
+                >
+                  {fetchingId === job.id ? <RefreshCw size={15} /> : <Link2 size={15} />}
+                  {fetchingId === job.id ? 'Fetching…' : 'Fetch & auto-fill'}
+                </Button>
+              </div>
+              {fetchNotes[job.id] && <p className="pbs-muted pbs-small">{fetchNotes[job.id]}</p>}
+              <Field
+                label="Original LinkedIn / Job post text (exact spacing & line breaks preserved in email)"
+                note="Keep exact line breaks, blank lines & bullets just like LinkedIn. If LinkedIn blocks auto-fetch, paste the post here and tap Auto-fill from post text."
+              >
+                <textarea
+                  rows={6}
+                  maxLength={2200}
+                  style={{ whiteSpace: 'pre-wrap' }}
+                  placeholder={'Paste or fetch the exact LinkedIn / job post here — every new line, blank paragraph gap, bullet and email stays exactly as written.'}
+                  value={job.linkedinPost}
+                  onChange={(e) => updateJob(job.id, { linkedinPost: e.target.value })}
+                />
+              </Field>
+              <div className="pbs-actions">
+                <Button
+                  quiet
+                  disabled={!job.linkedinPost.trim()}
+                  onClick={() => extractFromPastedPost(job)}
+                >
+                  <Sparkles size={15} /> Auto-fill skills, email &amp; details from post text
+                </Button>
+              </div>
+              {job.linkedinImage && (
+                <div>
+                  <p className="pbs-muted pbs-small">Fetched post image:</p>
+                  <img className="pbs-job-img-thumb" src={job.linkedinImage} alt="Job post preview" />
+                </div>
               )}
             </div>
 
@@ -230,7 +348,7 @@ export function JobMailBuilder({
                 value={job.company}
                 maxLength={120}
                 required
-                placeholder="e.g. Dar Al-Handasah, WSP, Stantec, Neilsoft"
+                placeholder="e.g. ConnectyBIM, Dar Al-Handasah, WSP, Stantec"
                 onChange={(e) => updateJob(job.id, { company: e.target.value })}
               />
               <Input
@@ -238,7 +356,7 @@ export function JobMailBuilder({
                 value={job.position}
                 maxLength={140}
                 required
-                placeholder="e.g. BIM Engineer — Revit MEP"
+                placeholder="e.g. BIM Modelers — Revit MEP"
                 onChange={(e) => updateJob(job.id, { position: e.target.value })}
               />
               <Input
@@ -246,7 +364,7 @@ export function JobMailBuilder({
                 value={job.experience}
                 maxLength={80}
                 required
-                placeholder="e.g. 0–2 Years / Fresher, or 2–5 Years"
+                placeholder="e.g. 0–3 Years / Fresher"
                 onChange={(e) => updateJob(job.id, { experience: e.target.value })}
               />
               <Input
@@ -254,23 +372,39 @@ export function JobMailBuilder({
                 value={job.location}
                 maxLength={120}
                 required
-                placeholder="e.g. Pune, India (Hybrid) / Bengaluru / Dubai"
+                placeholder="e.g. Pune / Bengaluru / Dubai"
                 onChange={(e) => updateJob(job.id, { location: e.target.value })}
+              />
+              <Input
+                label="Apply / HR email ID (auto-extracted)"
+                type="email"
+                value={job.applyEmail}
+                maxLength={160}
+                placeholder="e.g. hr@connectybim.com"
+                note="Adds a direct clickable 'Send CV via Email' button & badge for students."
+                onChange={(e) => updateJob(job.id, { applyEmail: e.target.value })}
               />
               <Input
                 label="Company website"
                 type="url"
                 value={job.website}
                 maxLength={300}
-                placeholder="https://www.company.com"
+                placeholder="https://connectybim.com/"
                 note="Adds a clickable company website button and auto-fetches the company logo."
                 onChange={(e) => updateJob(job.id, { website: e.target.value })}
+              />
+              <Input
+                label="Post author / HR name (optional)"
+                value={job.linkedinAuthor}
+                maxLength={120}
+                placeholder="e.g. ConnectyBIM · Talent Acquisition"
+                onChange={(e) => updateJob(job.id, { linkedinAuthor: e.target.value })}
               />
             </div>
 
             <Field
-              label="Job highlights / key skills (optional)"
-              note="Shown as a highlighted job advertisement strip inside the email card."
+              label="Job highlights / key skills (auto-fetched or edit)"
+              note="Auto-extracted from the LinkedIn post or job URL. Shown as a highlighted advertisement strip inside the email card."
             >
               <textarea
                 rows={2}
@@ -281,65 +415,14 @@ export function JobMailBuilder({
               />
             </Field>
 
-            <div className="pbs-job-linkedin-box">
-              <div className="pbs-job-linkedin-badge">
-                <span>in</span> LinkedIn Job Post Preview (shown directly inside the email)
-              </div>
-              <div className="pbs-job-linkedin-row">
-                <Input
-                  label="LinkedIn post or job link"
-                  type="url"
-                  value={job.linkedinUrl}
-                  maxLength={500}
-                  placeholder="https://www.linkedin.com/posts/..."
-                  onChange={(e) => updateJob(job.id, { linkedinUrl: e.target.value })}
-                />
-                <Button
-                  quiet
-                  disabled={fetchingId === job.id || !job.linkedinUrl.trim()}
-                  onClick={() => void fetchLinkedIn(job)}
-                >
-                  {fetchingId === job.id ? <RefreshCw size={15} /> : <Link2 size={15} />}
-                  {fetchingId === job.id ? 'Fetching…' : 'Fetch LinkedIn post'}
-                </Button>
-              </div>
-              {fetchNotes[job.id] && <p className="pbs-muted pbs-small">{fetchNotes[job.id]}</p>}
-              <div className="pbs-form-grid">
-                <Input
-                  label="Post author / HR name (optional)"
-                  value={job.linkedinAuthor}
-                  maxLength={120}
-                  placeholder="e.g. Talent Acquisition · WSP India"
-                  onChange={(e) => updateJob(job.id, { linkedinAuthor: e.target.value })}
-                />
-                <Input
-                  label="Custom company logo URL (optional override)"
-                  type="url"
-                  value={job.logoUrl}
-                  maxLength={400}
-                  placeholder="Leave blank to use automatic official logo"
-                  onChange={(e) => updateJob(job.id, { logoUrl: e.target.value })}
-                />
-              </div>
-              <Field
-                label="LinkedIn post text (displayed directly in the email)"
-                note="Auto-filled when you click Fetch LinkedIn post, or paste the exact post text from LinkedIn here."
-              >
-                <textarea
-                  rows={4}
-                  maxLength={1500}
-                  placeholder="Paste or review the LinkedIn post announcement so students can read the full job update right inside their email."
-                  value={job.linkedinPost}
-                  onChange={(e) => updateJob(job.id, { linkedinPost: e.target.value })}
-                />
-              </Field>
-              {job.linkedinImage && (
-                <div>
-                  <p className="pbs-muted pbs-small">Fetched LinkedIn post image:</p>
-                  <img className="pbs-job-img-thumb" src={job.linkedinImage} alt="LinkedIn post preview" />
-                </div>
-              )}
-            </div>
+            <Input
+              label="Custom company logo URL (optional override)"
+              type="url"
+              value={job.logoUrl}
+              maxLength={400}
+              placeholder="Leave blank to use automatic official logo from company website"
+              onChange={(e) => updateJob(job.id, { logoUrl: e.target.value })}
+            />
           </section>
         );
       })}
