@@ -1,89 +1,122 @@
-import { Award, Briefcase, Gift, ShieldCheck } from 'lucide-react';
+import { Gift } from 'lucide-react';
+import { HIRING_COMPANIES } from './company-logos';
 import './value-showcase.css';
 
-const PLACED_COMPANIES = [
-  { name: 'DAR', role: 'Dar Al-Handasah' },
-  { name: 'WSP', role: 'Engineering & BIM' },
-  { name: 'AECOM', role: 'Infrastructure' },
-  { name: 'JACOBS', role: 'Digital Delivery' },
-  { name: 'RAMBOLL', role: 'Buildings & Infra' },
-  { name: 'ATKINSREALIS', role: 'Project Delivery' },
-  { name: 'MOTT MACDONALD', role: 'Advisory & Design' },
-  { name: 'L&T', role: 'Construction & EPC' },
-  { name: 'ARUP', role: 'Built Environment' },
-  { name: 'SHAPOORJI', role: 'Engineering & Infra' },
-];
+const ROW_ONE = HIRING_COMPANIES.slice(0, 7);
+const ROW_TWO = HIRING_COMPANIES.slice(7);
 
 export function PbsValueShowcase({ compact = false }: { compact?: boolean }) {
   return (
     <section
-      className={`pbs-value-showcase ${compact ? 'pbs-value-showcase--light' : ''}`}
+      className={`pbs-editorial-showcase ${compact ? 'pbs-editorial-showcase--compact' : ''}`}
       aria-label="Placements, mentors, pocket-friendly fee and welcome kit"
     >
-      <div className="pbs-value-top">
+      <div className="pbs-editorial-head">
         <div>
-          <p className="pbs-value-eyebrow">Industry-Ready BIM &amp; Automation</p>
-          <h2 className="pbs-value-heading">50+ Students Placed · 15+ Yrs Experienced Mentors · Pocket-Friendly Fee</h2>
-          <p className="pbs-value-sub">
-            Learn live industrial workflows with mentors bringing 15+ years of real project experience—at a pocket-friendly fee compared to high-priced courses, plus a Welcome Kit worth ₹2,000.
+          <p className="pbs-editorial-kicker">Industry Outcomes &amp; Live Mentorship</p>
+          <h2 className="pbs-editorial-title">
+            50+ Placed in Global AEC Firms. Pocket-Friendly Fee.
+          </h2>
+          <p className="pbs-editorial-lead">
+            Learn directly from 15+ years experienced BIM professionals with live industrial project delivery—at a fraction of ₹2,50,000+ program fees.
           </p>
         </div>
-        <span className="pbs-welcome-pill">
-          <Gift size={15} /> Welcome Kit Worth ₹2,000 Included
-        </span>
+        <div className="pbs-welcome-ribbon">
+          <Gift size={16} />
+          <span>
+            Free Welcome Kit <strong>Worth ₹2,000</strong> Included
+          </span>
+        </div>
       </div>
 
-      <div className="pbs-value-kpis">
-        <div className="pbs-value-kpi">
+      <div className="pbs-editorial-stats">
+        <div className="pbs-editorial-stat">
           <strong>50+</strong>
           <span>Students Placed</span>
-          <small>DAR, WSP, AECOM &amp; other firms</small>
+          <small>DAR, WSP, AECOM, Stantec &amp; more</small>
         </div>
-        <div className="pbs-value-kpi">
+        <div className="pbs-editorial-stat">
           <strong>15+ Yrs</strong>
           <span>Experienced Mentors</span>
-          <small>Live industrial project guidance</small>
+          <small>Live industrial project expertise</small>
         </div>
-        <div className="pbs-value-kpi">
+        <div className="pbs-editorial-stat">
           <strong>₹2,000</strong>
-          <span>Welcome Kit Offer</span>
-          <small>Templates, files &amp; career kit</small>
+          <span>Welcome Kit Free</span>
+          <small>Templates, datasets &amp; career kit</small>
         </div>
-        <div className="pbs-value-kpi">
-          <strong>Pocket-Friendly</strong>
-          <span>Transparent Course Fee</span>
-          <small>High value vs. ₹2.5L+ courses</small>
+        <div className="pbs-editorial-stat">
+          <strong>Pocket Fee</strong>
+          <span>Zero Overpriced Bloat</span>
+          <small>Save massively vs. ₹2.5L+ courses</small>
         </div>
       </div>
 
-      <div className="pbs-hiring-block">
-        <p className="pbs-hiring-title">
-          <Briefcase size={14} style={{ verticalAlign: '-2px', marginRight: 6 }} />
-          Where Our Learners Work &amp; Get Hired
-        </p>
-        <div className="pbs-hiring-logos">
-          {PLACED_COMPANIES.map((firm) => (
-            <div className="pbs-firm-badge" key={firm.name}>
-              <strong>{firm.name}</strong>
-              <small>{firm.role}</small>
+      <div className="pbs-marquee-wrap">
+        <div className="pbs-marquee-caption">
+          <p>Our Alumni &amp; Learners Work At Leading AEC Companies</p>
+          <span>14+ top global &amp; Indian engineering firms</span>
+        </div>
+
+        <div className="pbs-marquee-stage" aria-label="Hiring companies logo showcase">
+          <div className="pbs-marquee-track">
+            <div className="pbs-marquee-group">
+              {ROW_ONE.map((company) => (
+                <span className="pbs-logo-item" key={company.id} title={company.name}>
+                  <img src={company.src} alt={company.name} loading="lazy" />
+                </span>
+              ))}
             </div>
-          ))}
+            <div className="pbs-marquee-group" aria-hidden="true">
+              {ROW_ONE.map((company) => (
+                <span className="pbs-logo-item" key={`${company.id}-dup`}>
+                  <img src={company.src} alt="" loading="lazy" />
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="pbs-marquee-track pbs-marquee-track--reverse">
+            <div className="pbs-marquee-group">
+              {ROW_TWO.map((company) => (
+                <span className="pbs-logo-item" key={company.id} title={company.name}>
+                  <img src={company.src} alt={company.name} loading="lazy" />
+                </span>
+              ))}
+            </div>
+            <div className="pbs-marquee-group" aria-hidden="true">
+              {ROW_TWO.map((company) => (
+                <span className="pbs-logo-item" key={`${company.id}-dup`}>
+                  <img src={company.src} alt="" loading="lazy" />
+                </span>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
 
-      <div className="pbs-value-perks">
-        <div className="pbs-perk-box">
-          <strong><Award size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />15+ Years Industrial Mentorship</strong>
-          <p>Practicing professionals with live industrial experience guide real Revit, MEP, Structure, Navisworks, and automation workflows.</p>
-        </div>
-        <div className="pbs-perk-box">
-          <strong><ShieldCheck size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />Pocket-Friendly Fee</strong>
-          <p>Focused, practical training without inflated ₹2,50,000+ program fees—built for serious engineers and students.</p>
-        </div>
-        <div className="pbs-perk-box">
-          <strong><Gift size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />Welcome Kit Worth ₹2,000</strong>
-          <p>Every learner gets our Welcome Kit valued at ₹2,000 with curated practice assets, project resources, and career prep.</p>
-        </div>
+      <div className="pbs-editorial-pillars">
+        <article className="pbs-editorial-pillar">
+          <span className="pbs-pillar-num">01 · LIVE INDUSTRIAL MENTORSHIP</span>
+          <h3>15+ Years Experienced Industry Mentors</h3>
+          <p>
+            No theory-only trainers. Learn real production standards, Revit MEP/Arch/Struct workflows, Navisworks coordination, and automation from practicing BIM leads.
+          </p>
+        </article>
+        <article className="pbs-editorial-pillar">
+          <span className="pbs-pillar-num">02 · POCKET-FRIENDLY FEE</span>
+          <h3>High-ROI Pricing vs. ₹2,50,000+ Courses</h3>
+          <p>
+            Keep your career investment smart. Transparent, pocket-friendly fees with live guidance, real project reviews, and placement preparation.
+          </p>
+        </article>
+        <article className="pbs-editorial-pillar">
+          <span className="pbs-pillar-num">03 · WELCOME KIT WORTH ₹2,000</span>
+          <h3>Complimentary Student Welcome Kit</h3>
+          <p>
+            Every enrolled student receives our curated ₹2,000 Welcome Kit packed with BIM templates, families, practice sheets, and interview prep guides.
+          </p>
+        </article>
       </div>
     </section>
   );

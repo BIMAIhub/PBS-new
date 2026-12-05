@@ -3,23 +3,12 @@ import { installPdfFonts } from './pdf-fonts.js';
 import type { CourseBrochure } from './education-types.js';
 import type { DocumentStamp } from './document-types.js';
 import { drawPdfStamp } from './pdf-stamp.js';
-
-const HIRING_FIRMS = [
-  { name: 'DAR', sub: 'Dar Al-Handasah' },
-  { name: 'WSP', sub: 'Global Engineering' },
-  { name: 'AECOM', sub: 'Infrastructure & BIM' },
-  { name: 'JACOBS', sub: 'Digital Delivery' },
-  { name: 'RAMBOLL', sub: 'Buildings & Design' },
-  { name: 'ATKINSREALIS', sub: 'Project Advisory' },
-  { name: 'MOTT MACDONALD', sub: 'Advisory & Design' },
-  { name: 'L&T', sub: 'Construction & EPC' },
-  { name: 'ARUP', sub: 'Sustainable Design' },
-  { name: 'SHAPOORJI', sub: 'Engineering & Infra' },
-];
+import { HIRING_COMPANIES, loadCompanyLogoPngs } from './company-logos.js';
 
 export async function buildBrochurePdf(course:CourseBrochure,origin:string,stamp:DocumentStamp,logo?:string) {
   const {jsPDF}=await import('jspdf'),pdf=new jsPDF({unit:'mm',format:'a4',orientation:'portrait',compress:true,putOnlyUsedFonts:true});
   await installPdfFonts(pdf);
+  const logoPngs = await loadCompanyLogoPngs(origin).catch(() => ({} as Record<string, string>));
   const brand=course.brand,navy='#0A1D30',navyMid='#102E4C',paper='#F4F7FA',cream='#EFE7D5',blue=brand.primaryColor||'#176BB7',gold=brand.accentColor||'#D4A94D',margin=18,width=174,bottom=248;
   const url=`${origin}/courses/${encodeURIComponent(course.id)}`,lessonCount=course.modules.reduce((sum,module)=>sum+module.lessons.length,0);
   const recipient=course.recipient;
@@ -72,36 +61,37 @@ export async function buildBrochurePdf(course:CourseBrochure,origin:string,stamp
     label('Pocket-Friendly Fee',140,89,8,paper,true);
     label('vs. INR 2.5L+ programs',140,95,6.8,'#D8E9F8');
 
-    y=120;
+    y=119;
     if(recipient){
-      fill(cream);pdf.roundedRect(margin,y,width,22,2,2,'F');
-      fill(gold);pdf.rect(margin,y,2,22,'F');
-      label('PREPARED EXCLUSIVELY FOR',margin+6,y+6,7,'#5A4A24',true);
-      label(recipient.name,margin+6,y+13,11.5,navy,true);
+      fill(cream);pdf.rect(margin,y,width,21,'F');
+      fill(gold);pdf.rect(margin,y,2,21,'F');
+      label('PREPARED EXCLUSIVELY FOR',margin+6,y+5.8,6.8,'#5A4A24',true);
+      label(recipient.name,margin+6,y+12.5,11.5,navy,true);
       const meta=[recipient.email,recipient.phone,recipient.qualification].filter(Boolean).join('  |  ');
-      if(meta)label(meta,margin+6,y+19,7.5,'#304D63');
+      if(meta)label(meta,margin+6,y+18.2,7.3,'#304D63');
       const stampText=recipient.requestedAt?`Issued ${date(recipient.requestedAt)}`:'Personalized copy';
-      label(stampText,margin+width-4,y+13,7.5,'#536A7B',false,'right');
-      y+=27;
+      label(stampText,margin+width-4,y+12.5,7.3,'#536A7B',false,'right');
+      y+=26;
     }
 
-    // 4-card outcome strip
-    const cards=[
-      {num:'50+',title:'Students Placed',sub:'DAR, WSP, AECOM & more'},
+    // Open editorial metric strip separated by subtle hairlines (no heavy boxes)
+    const stats=[
+      {num:'50+',title:'Students Placed',sub:'DAR, WSP, AECOM, Stantec'},
       {num:'15+ Yrs',title:'Live Mentors',sub:'Real industry experience'},
       {num:'INR 2,000',title:'Welcome Kit Free',sub:'Included with enrollment'},
-      {num:'Pocket Fee',title:'High Value ROI',sub:'Fraction of market fees'},
+      {num:'Pocket Fee',title:'Smart ROI',sub:'vs. INR 2.5L+ courses'},
     ];
-    const gap=3.33,cardW=(width-gap*3)/4,cardH=26;
-    cards.forEach((c,i)=>{
-      const x=margin+i*(cardW+gap);
-      fill(i===2?cream:'#E6EDF3');pdf.roundedRect(x,y,cardW,cardH,2,2,'F');
-      stroke(i===1||i===2?gold:blue);pdf.setLineWidth(.5);pdf.line(x,y,x+cardW,y);
-      label(c.num,x+cardW/2,y+9,11.5,i===2?navy:blue,true,'center');
-      label(c.title,x+cardW/2,y+15.5,7.5,navy,true,'center');
-      label(c.sub,x+cardW/2,y+21,6.3,'#536A7B',false,'center');
+    const colW=width/4;
+    stroke(gold);pdf.setLineWidth(.45);pdf.line(margin,y,margin+width,y);
+    stats.forEach((c,i)=>{
+      const x=margin+i*colW;
+      if(i>0){stroke('#C9D6E2');pdf.setLineWidth(.25);pdf.line(x,y+3,x,y+21);}
+      label(c.num,x+colW/2,y+9.5,12,i===0||i===3?blue:navy,true,'center');
+      label(c.title,x+colW/2,y+15.2,7.5,navy,true,'center');
+      label(c.sub,x+colW/2,y+20,6.2,'#536A7B',false,'center');
     });
-    y+=cardH+6;
+    stroke('#C9D6E2');pdf.setLineWidth(.3);pdf.line(margin,y+24,margin+width,y+24);
+    y+=30;
   }
   function ensure(height:number){if(y+height>bottom){pdf.addPage();header();}}
   function write(value:string,size=10,bold=false,color='#304D63',indent=0){
@@ -109,49 +99,67 @@ export async function buildBrochurePdf(course:CourseBrochure,origin:string,stamp
     const lines=pdf.splitTextToSize(clean(value),width-indent) as string[],leading=size*.35278*1.35;
     for(const line of lines){ensure(leading);label(line,margin+indent,y,size,color,bold);y+=leading;}y+=3;
   }
-  function section(value:string){ensure(26);y+=6;stroke(gold);pdf.setLineWidth(.7);pdf.line(margin,y-6,margin+11,y-6);write(value,14,true,blue);y+=1;}
+  function section(value:string){ensure(26);y+=5;stroke(gold);pdf.setLineWidth(.7);pdf.line(margin,y-5.5,margin+12,y-5.5);write(value,13.5,true,blue);y+=.5;}
   function facts(){
     const entries=[['Level',course.page.level||'Foundation to Pro'],['Format & Pace',course.page.duration||course.schedule||'Practical & guided'],['Curriculum',`${course.modules.length} modules  |  ${lessonCount} lessons`]];
-    pdf.setFont('helvetica','bold');pdf.setFontSize(9);const cell=width/3,lines=entries.map(([,v])=>pdf.splitTextToSize(clean(v),cell-8) as string[]),height=Math.max(...lines.map(v=>v.length))*4+14;
-    ensure(height+4);fill('#E6EDF3');pdf.roundedRect(margin,y-3,width,height,2,2,'F');
-    entries.forEach(([name],index)=>{const x=margin+index*cell+4;label(name,x,y+2.5,7,'#536A7B');lines[index].forEach((line,n)=>label(line,x,y+9.5+n*4,8.8,navy,true));});y+=height+5;
+    pdf.setFont('helvetica','bold');pdf.setFontSize(9);const cell=width/3,lines=entries.map(([,v])=>pdf.splitTextToSize(clean(v),cell-8) as string[]),height=Math.max(...lines.map(v=>v.length))*4+12;
+    ensure(height+4);fill('#E9EFF5');pdf.rect(margin,y-2,width,height,'F');
+    entries.forEach(([name],index)=>{const x=margin+index*cell+4;label(name,x,y+3,7,'#536A7B');lines[index].forEach((line,n)=>label(line,x,y+9.5+n*4,8.8,navy,true));});y+=height+5;
   }
-  function fee(){
+  function feeComparison(){
     const hasDiscount=Boolean(course.price.discount);
     const offer=hasDiscount?`Regular fee ${amount(course.fee)}  |  ${course.price.promotionTitle}  |  Save ${amount(course.price.discount)}`:'Pocket-friendly fee designed for students & working engineers + FREE Welcome Kit worth INR 2,000.';
     const lines=pdf.splitTextToSize(clean(offer),width-14) as string[],height=33+lines.length*3.6;
-    ensure(height+6);fill(cream);pdf.roundedRect(margin,y-3,width,height,2,2,'F');fill(gold);pdf.rect(margin,y-3,2,height,'F');
-    label('POCKET-FRIENDLY COURSE FEE  (INCLUDES FREE WELCOME KIT WORTH INR 2,000)',margin+6,y+3.5,7.2,'#5A4A24',true);
-    label(amount(course.price.total),margin+6,y+16.5,20,blue,true);
-    label('vs. INR 2,50,000+ typical programs',margin+width-6,y+14,8,'#536A7B',true,'right');
-    lines.forEach((line,i)=>label(line,margin+6,y+24.5+i*3.6,7.8,'#304D63'));y+=height+7;
+    ensure(height+6);fill(cream);pdf.rect(margin,y-2,width,height,'F');fill(gold);pdf.rect(margin,y-2,2,height,'F');
+    label('POCKET-FRIENDLY COURSE FEE  (INCLUDES FREE WELCOME KIT WORTH INR 2,000)',margin+6,y+4.5,7.2,'#5A4A24',true);
+    label(amount(course.price.total),margin+6,y+17,20,blue,true);
+    label('vs. INR 2,50,000+ typical market courses',margin+width-6,y+15,8,'#536A7B',true,'right');
+    lines.forEach((line,i)=>label(line,margin+6,y+25+i*3.6,7.8,'#304D63'));y+=height+6;
   }
   function hiringAndMentorsSection(){
-    section('50+ Students Placed, 15+ Yrs Mentors & Welcome Kit');
-    write('Guided by 15+ years experienced industry professionals with live industrial project delivery, practical BIM workflows, and a pocket-friendly fee structure compared to expensive market bootcamps.',9.5);
+    section('50+ Placed Across Top Global & Indian AEC Firms');
+    write('Our learners are placed across leading BIM & engineering companies including DAR, WSP, AECOM, Stantec, Zamil, Neilsoft, Pinnacle, Jacobs, Ramboll, AtkinsRealis, Mott MacDonald, L&T, Arup & Shapoorji Pallonji.',9.2);
 
-    // 10 Company Logo Badges (2 rows x 5 cols)
-    const cols=5,cGap=3,cW=(width-cGap*(cols-1))/cols,cH=15;
-    ensure(cH*2+cGap+10);
-    HIRING_FIRMS.forEach((firm,idx)=>{
-      const col=idx%cols,row=Math.floor(idx/cols),x=margin+col*(cW+cGap),ry=y+row*(cH+cGap);
-      fill(idx%2===0?navy:navyMid);pdf.roundedRect(x,ry,cW,cH,1.8,1.8,'F');
-      stroke(gold);pdf.setLineWidth(.35);pdf.roundedRect(x,ry,cW,cH,1.8,1.8,'S');
-      label(firm.name,x+cW/2,ry+6.8,7.8,gold,true,'center');
-      label(firm.sub,x+cW/2,ry+12,5.6,'#D8E6F3',false,'center');
+    // Clean white gallery band with all 14 authentic company logos (3 tidy rows: 5 + 5 + 4)
+    const rows=[HIRING_COMPANIES.slice(0,5),HIRING_COMPANIES.slice(5,10),HIRING_COMPANIES.slice(10)];
+    const rowH=15,padY=5,bandH=rows.length*rowH+padY*2+4;
+    ensure(bandH+6);
+    fill('#FFFFFF');pdf.roundedRect(margin,y,width,bandH,2,2,'F');
+    stroke('#D8E2EC');pdf.setLineWidth(.3);pdf.roundedRect(margin,y,width,bandH,2,2,'S');
+
+    rows.forEach((rowItems,rIdx)=>{
+      const count=rowItems.length,slotW=(width-10)/count,ry=y+padY+rIdx*rowH;
+      rowItems.forEach((firm,cIdx)=>{
+        const sx=margin+5+cIdx*slotW;
+        const png=logoPngs[firm.id];
+        if(png){
+          fitPdfImage(pdf,png,sx+2,ry+1,slotW-4,rowH-3);
+        }else{
+          label(firm.name.toUpperCase(),sx+slotW/2,ry+rowH/2+1,7.5,firm.accent,true,'center');
+        }
+      });
     });
-    y+=cH*2+cGap+6;
+    y+=bandH+7;
 
-    // Welcome Kit & Value box
-    ensure(28);
-    fill('#E6EDF3');pdf.roundedRect(margin,y,width,24,2,2,'F');fill(blue);pdf.rect(margin,y,2,24,'F');
-    label('Welcome Kit Offer — Worth INR 2,000 (Free with Enrollment)',margin+6,y+6,8.5,navy,true);
-    label('Includes curated practice files, standard templates, project guides & career roadmap at a pocket-friendly fee.',margin+6,y+12.5,8,'#304D63');
-    label('Mentors bring 15+ years of real-world AEC delivery experience across buildings, infrastructure & coordination.',margin+6,y+18.5,8,'#304D63');
-    y+=29;
+    // Open 3-column editorial value pillars (no heavy boxes — clean top accent rules)
+    ensure(32);
+    const pillars=[
+      {num:'01  MENTORSHIP',title:'15+ Yrs Industry Mentors',body:'Live industrial experience across Revit, MEP, Structure & BIM automation.'},
+      {num:'02  POCKET FEE',title:'Fraction of Market Fees',body:'Practical job-ready training vs. overpriced INR 2.5L+ courses.'},
+      {num:'03  WELCOME KIT',title:'Free Kit Worth INR 2,000',body:'Curated BIM templates, families, practice sheets & interview prep.'},
+    ];
+    const gap=6,pW=(width-gap*2)/3;
+    pillars.forEach((p,idx)=>{
+      const px=margin+idx*(pW+gap);
+      stroke(idx===1?gold:blue);pdf.setLineWidth(.65);pdf.line(px,y,px+pW,y);
+      label(p.num,px,y+5,6.8,idx===1?'#9E741F':blue,true);
+      label(p.title,px,y+10.5,8.6,navy,true);
+      fitted(p.body,px,y+13.5,pW,14,7.6,'#304D63');
+    });
+    y+=31;
   }
 
-  cover();facts();fee();hiringAndMentorsSection();
+  cover();facts();feeComparison();hiringAndMentorsSection();
   section('Course overview');write(course.description,10);
   section('Your learning plan');if(course.page.audience)write(course.page.audience,10);
   for(const item of course.page.outcomes)write(`- ${item}`,10,false,'#304D63',2);
