@@ -1,9 +1,29 @@
 import { Gift } from 'lucide-react';
-import { HIRING_COMPANIES } from './company-logos';
+import { HIRING_COMPANIES, type CompanyLogo } from './company-logos';
 import './value-showcase.css';
 
 const ROW_ONE = HIRING_COMPANIES.slice(0, 7);
 const ROW_TWO = HIRING_COMPANIES.slice(7);
+
+function LogoChip({ company, decorative = false }: { company: CompanyLogo; decorative?: boolean }) {
+  return (
+    <span className="pbs-logo-item" title={decorative ? undefined : company.name}>
+      <img
+        src={company.src}
+        alt={decorative ? '' : company.name}
+        loading="lazy"
+        decoding="async"
+        onError={(event) => {
+          const img = event.currentTarget;
+          if (!img.dataset.fallbackApplied) {
+            img.dataset.fallbackApplied = '1';
+            img.src = company.fallbackSrc;
+          }
+        }}
+      />
+    </span>
+  );
+}
 
 export function PbsValueShowcase({ compact = false }: { compact?: boolean }) {
   return (
@@ -12,7 +32,7 @@ export function PbsValueShowcase({ compact = false }: { compact?: boolean }) {
       aria-label="Placements, mentors, pocket-friendly fee and welcome kit"
     >
       <div className="pbs-editorial-head">
-        <div>
+        <div className="pbs-editorial-head-copy">
           <p className="pbs-editorial-kicker">Industry Outcomes &amp; Live Mentorship</p>
           <h2 className="pbs-editorial-title">
             50+ Placed in Global AEC Firms. Pocket-Friendly Fee.
@@ -55,23 +75,19 @@ export function PbsValueShowcase({ compact = false }: { compact?: boolean }) {
       <div className="pbs-marquee-wrap">
         <div className="pbs-marquee-caption">
           <p>Our Alumni &amp; Learners Work At Leading AEC Companies</p>
-          <span>14+ top global &amp; Indian engineering firms</span>
+          <span>14+ global &amp; Indian engineering firms</span>
         </div>
 
         <div className="pbs-marquee-stage" aria-label="Hiring companies logo showcase">
           <div className="pbs-marquee-track">
             <div className="pbs-marquee-group">
               {ROW_ONE.map((company) => (
-                <span className="pbs-logo-item" key={company.id} title={company.name}>
-                  <img src={company.src} alt={company.name} loading="lazy" />
-                </span>
+                <LogoChip company={company} key={company.id} />
               ))}
             </div>
             <div className="pbs-marquee-group" aria-hidden="true">
               {ROW_ONE.map((company) => (
-                <span className="pbs-logo-item" key={`${company.id}-dup`}>
-                  <img src={company.src} alt="" loading="lazy" />
-                </span>
+                <LogoChip company={company} key={`${company.id}-dup`} decorative />
               ))}
             </div>
           </div>
@@ -79,16 +95,12 @@ export function PbsValueShowcase({ compact = false }: { compact?: boolean }) {
           <div className="pbs-marquee-track pbs-marquee-track--reverse">
             <div className="pbs-marquee-group">
               {ROW_TWO.map((company) => (
-                <span className="pbs-logo-item" key={company.id} title={company.name}>
-                  <img src={company.src} alt={company.name} loading="lazy" />
-                </span>
+                <LogoChip company={company} key={company.id} />
               ))}
             </div>
             <div className="pbs-marquee-group" aria-hidden="true">
               {ROW_TWO.map((company) => (
-                <span className="pbs-logo-item" key={`${company.id}-dup`}>
-                  <img src={company.src} alt="" loading="lazy" />
-                </span>
+                <LogoChip company={company} key={`${company.id}-dup`} decorative />
               ))}
             </div>
           </div>

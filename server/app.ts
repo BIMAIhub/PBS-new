@@ -39,6 +39,7 @@ import { mountHistoricalStudents } from './historical-students.js';
 import { mountLearningFiles } from './learning-files.js';
 import { mountLearningResources } from './learning-resources.js';
 import { mountAcademyReset } from './academy-reset.js';
+import { mountCompanyLogos } from './company-logos.js';
 import { mountPush, runPushCycle, type PushSender } from './push.js';
 import type { graph,sendMicrosoftMail } from './microsoft.js';
 import { apiError, field, limitAttempts, RequestError, route } from './http.js';
@@ -67,6 +68,8 @@ export async function createPortalApp(hosted = false, dependencies: {microsoftGr
     res.set('Referrer-Policy', 'strict-origin-when-cross-origin');
     next();
   });
+  // Public cacheable company brand logos for showcase & brochure PDF
+  mountCompanyLogos(app);
   // Token-only mailing preferences use a native HTML form, without portal cookies.
   app.use('/api/mail/unsubscribe', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
   mountPublicMail(app, db);
