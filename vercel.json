@@ -1,22 +1,14 @@
 {
-  "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": "vite",
   "installCommand": "npm ci --include=dev",
   "buildCommand": "npm run build:web",
   "outputDirectory": "dist",
-  "functions": {
-    "api/pbs.ts": {
-      "maxDuration": 60,
-      "includeFiles": "src/assets/**"
-    }
-  },
   "headers": [
     {
       "source": "/sw.js",
       "headers": [
         {
           "key": "Cache-Control",
-          "value": "no-cache, no-store, must-revalidate"
+          "value": "no-cache"
         },
         {
           "key": "Service-Worker-Allowed",
@@ -28,37 +20,23 @@
       "source": "/manifest.webmanifest",
       "headers": [
         {
-          "key": "Cache-Control",
-          "value": "no-cache"
-        },
-        {
           "key": "Content-Type",
           "value": "application/manifest+json"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
         }
       ]
     }
   ],
-  "crons": [
-    {
-      "path": "/api/jobs/academy",
-      "schedule": "30 3 * * *"
-    }
-  ],
   "rewrites": [
-    {
-      "source": "/app",
-      "destination": "/index.html"
-    },
     {
       "source": "/api/:path(.*)",
       "destination": "/api/pbs?__pbs_route=:path"
     },
     {
-      "source": "/portfolio/:id",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/verify/certificate/:token",
+      "source": "/app",
       "destination": "/index.html"
     },
     {
@@ -68,6 +46,28 @@
     {
       "source": "/courses/:id",
       "destination": "/index.html"
+    },
+    {
+      "source": "/feedback",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/share-feedback",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/portfolio/:id",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/verify/certificate/:token",
+      "destination": "/index.html"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/jobs/academy",
+      "schedule": "30 3 * * *"
     }
   ]
 }
