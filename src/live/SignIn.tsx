@@ -28,7 +28,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: Account) => void 
   const [dialog, setDialog] = useState<'lookup' | null>(null);
   const [status, setStatus] = useState<EnrollmentStatus>();
   const student = role === 'student';
-  const mandatory2fa = Boolean(student && twoFaStatus?.requireStudent2fa);
+  const mandatory2fa = Boolean(student ? twoFaStatus?.requireStudent2fa : twoFaStatus?.requireAdmin2fa);
 
   useEffect(() => {
     api<{ otpAvailable: boolean; requireAdmin2fa: boolean; requireStudent2fa: boolean }>('/auth/2fa-status')
@@ -44,7 +44,6 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: Account) => void 
 
   function switchRole(next: Role) {
     setRole(next);
-    if (next === 'admin') setAuthMode('password');
     setChallenge(null);
     setOtpCode('');
     setError('');
@@ -72,7 +71,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: Account) => void 
         password: String(form.get('password') || ''),
         role,
         remember: form.has('remember'),
-        useTwoFactor: student && form.has('useTwoFactor'),
+        useTwoFactor: form.has('useTwoFactor'),
       });
       if (result.twoFactorRequired && result.challengeId && result.maskedEmail) {
         setChallenge({
@@ -221,7 +220,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: Account) => void 
               </Button>
             </div>
           </form>
-        ) : !student || authMode === 'password' ? (
+        ) : authMode === 'password' ? (
           <>
             <form key={`pw-${role}`} className="pbs-login-form" onSubmit={signInPassword}>
               <FormError error={error} />
@@ -230,7 +229,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: Account) => void 
                 type={student ? 'text' : 'email'} autoComplete="username" autoCapitalize="none" required />
               <PasswordInput label="Password" name="password" autoComplete="current-password" required />
               <label className="pbs-check"><input type="checkbox" name="remember" /> Keep me signed in</label>
-              {student && (mandatory2fa ? (
+              {mandatory2fa ? (
                 <p className="pbs-muted pbs-small" style={{ margin: 0 }}>
                   <ShieldCheck size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
                   2-Factor Auth is enabled — a 6-digit OTP will be emailed after password check.
@@ -239,18 +238,16 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: Account) => void 
                 <label className="pbs-check">
                   <input type="checkbox" name="useTwoFactor" /> Verify with Email OTP (2-Factor Auth)
                 </label>
-              ))}
+              )}
               <button className="pbs-button pbs-button-primary pbs-login-submit" type="submit" disabled={busy}>
                 {busy ? 'Signing in…' : mandatory2fa ? 'Continue to Email OTP' : 'Sign in'} <ArrowRight />
               </button>
             </form>
-            {student && <>
-              <div className="pbs-google-divider">or</div>
-              <button type="button" className="pbs-google-btn" disabled={busy} onClick={() => switchMode('otp')}>
-                <Mail size={18} color="#176BB7" />
-                <span>Sign in with Email OTP (Student)</span>
-              </button>
-            </>}
+            <div className="pbs-google-divider">or</div>
+            <button type="button" className="pbs-google-btn" disabled={busy} onClick={() => switchMode('otp')}>
+              <Mail size={18} color="#176BB7" />
+              <span>{student ? 'Sign in with Email OTP (Student)' : 'Sign in with Email OTP (Admin / Staff)'}</span>
+            </button>
           </>
         ) : (
           <>
@@ -258,10 +255,12 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: Account) => void 
               <FormError error={error} />
               {notice && <p className="pbs-form-status" role="status">{notice}</p>}
               <p className="pbs-muted pbs-small" style={{ margin: 0 }}>
-                Enter your registered student email or ID to receive a 6-digit login OTP.
+                {student
+                  ? 'Enter your registered student email or ID to receive a 6-digit login OTP.'
+                  : 'Enter your registered Admin, Instructor, or Coordinator email to receive a 6-digit login OTP.'}
               </p>
-              <Input label="Registered email, roll number or student ID" name="identifier"
-                type="text" autoComplete="username" autoCapitalize="none" required />
+              <Input label={student ? 'Registered email, roll number or student ID' : 'Registered Admin / Staff email'} name="identifier"
+                type={student ? 'text' : 'email'} autoComplete="username" autoCapitalize="none" required />
               <label className="pbs-check"><input type="checkbox" name="remember" /> Keep me signed in</label>
               <button className="pbs-button pbs-button-primary pbs-login-submit" type="submit" disabled={busy}>
                 {busy ? 'Sending OTP…' : 'Send 6-digit OTP to Email'} <Mail size={16} />
