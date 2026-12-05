@@ -102,4 +102,41 @@ CREATE TABLE IF NOT EXISTS activity_logs (
 );
 CREATE INDEX IF NOT EXISTS activity_logs_recent ON activity_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS activity_logs_actor ON activity_logs(actor_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS past_student_feedback (
+  id TEXT PRIMARY KEY,
+  student_name TEXT NOT NULL,
+  email TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  qualification TEXT NOT NULL DEFAULT '',
+  course_id TEXT NOT NULL DEFAULT '',
+  course_title TEXT NOT NULL DEFAULT '',
+  completed_at TEXT NOT NULL DEFAULT '',
+  placed INTEGER NOT NULL DEFAULT 0,
+  company TEXT NOT NULL DEFAULT '',
+  role_title TEXT NOT NULL DEFAULT '',
+  placed_at TEXT NOT NULL DEFAULT '',
+  rating INTEGER NOT NULL DEFAULT 5 CHECK(rating BETWEEN 1 AND 5),
+  text_feedback TEXT NOT NULL DEFAULT '',
+  video_url TEXT NOT NULL DEFAULT '',
+  photo TEXT NOT NULL DEFAULT '',
+  consent INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
+  show_on_explore INTEGER NOT NULL DEFAULT 0,
+  featured_video INTEGER NOT NULL DEFAULT 0,
+  featured_brochure INTEGER NOT NULL DEFAULT 0,
+  display_order INTEGER NOT NULL DEFAULT 100,
+  source TEXT NOT NULL DEFAULT 'public',
+  reviewed_by TEXT NOT NULL DEFAULT '',
+  reviewed_at TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS past_feedback_status ON past_student_feedback(status, display_order, created_at DESC);
+CREATE TABLE IF NOT EXISTS brochure_thanks_emails (
+  id TEXT PRIMARY KEY,
+  course_id TEXT NOT NULL,
+  email TEXT NOT NULL COLLATE NOCASE,
+  sent_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS brochure_thanks_lookup ON brochure_thanks_emails(course_id, email, sent_at DESC);
 `;

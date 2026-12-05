@@ -43,6 +43,7 @@ import { mountAcademyReset } from './academy-reset.js';
 import { mountCompanyLogos } from './company-logos.js';
 import { mountActivity } from './activity.js';
 import { mountStaff } from './staff.js';
+import { mountShowcaseFeedback } from './showcase-feedback.js';
 import { mountPush, runPushCycle, type PushSender } from './push.js';
 import type { graph,sendMicrosoftMail } from './microsoft.js';
 import { apiError, field, limitAttempts, RequestError, route } from './http.js';
@@ -92,6 +93,8 @@ export async function createPortalApp(hosted = false, dependencies: {microsoftGr
   app.use('/api/coordinator/quizzes',express.json({limit:'768kb'}));
   app.use('/api/admin/certificate-template',express.json({limit:'512kb'}));
   app.use('/api/admin/courses',express.json({limit:'512kb'}));
+  app.use('/api/public/past-feedback',express.json({limit:'512kb'}));
+  app.use('/api/admin/past-feedback',express.json({limit:'512kb'}));
   app.use('/api', express.json({ limit: '256kb' }));
   app.use('/api', (req, res, next) => {
     const change = !['GET','HEAD','OPTIONS'].includes(req.method) &&
@@ -145,6 +148,8 @@ export async function createPortalApp(hosted = false, dependencies: {microsoftGr
   mountAcademyLife(app,db);
   mountReferralPayouts(app,db);
   mountAcademyReset(app,db,hosted);
+  // Mount showcase feedback & brochure thank-you hook BEFORE mountLeads so it observes brochure-request responses
+  mountShowcaseFeedback(app, db, hosted, dependencies.defer);
   mountLeads(app,db,hosted);
   mountHistoricalStudents(app,db);
   mountCertificateDocuments(app,db,hosted,dependencies.microsoftMail);
