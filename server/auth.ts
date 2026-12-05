@@ -117,14 +117,15 @@ interface TwoFactorConfig {
 async function readTwoFactorConfig(db: Database): Promise<TwoFactorConfig> {
   try {
     const raw = await setting(db, 'auth_2fa');
-    if (!raw) return { requireAdmin2fa: true, requireStudent2fa: true };
+    if (!raw) return { requireAdmin2fa: false, requireStudent2fa: true };
     const parsed = JSON.parse(raw) as Partial<TwoFactorConfig>;
     return {
-      requireAdmin2fa: parsed.requireAdmin2fa !== false,
+      // Admin Email OTP is disabled for now so administrators can always sign in to manage mailbox settings.
+      requireAdmin2fa: false,
       requireStudent2fa: parsed.requireStudent2fa !== false,
     };
   } catch {
-    return { requireAdmin2fa: true, requireStudent2fa: true };
+    return { requireAdmin2fa: false, requireStudent2fa: true };
   }
 }
 
@@ -215,7 +216,7 @@ export function mountAuth(app: Express, db: WritableDatabase, hosted: boolean) {
     const otpAvailable = Boolean(senderId);
     res.json({
       otpAvailable,
-      requireAdmin2fa: otpAvailable && cfg.requireAdmin2fa,
+      requireAdmin2fa: false,
       requireStudent2fa: otpAvailable && cfg.requireStudent2fa,
     });
   }));
@@ -223,20 +224,19 @@ export function mountAuth(app: Express, db: WritableDatabase, hosted: boolean) {
   app.get('/api/admin/security/2fa', route(async (req, res) => {
     await requireAccount(db, req, 'admin');
     const [cfg, senderId] = await Promise.all([readTwoFactorConfig(db), manualMailSender(db)]);
-    res.json({ ...cfg, mailConnected: Boolean(senderId) });
+    res.json({ requireAdmin2fa: false, requireStudent2fa: cfg.requireStudent2fa, mailConnected: Boolean(senderId) });
   }));
 
   app.put('/api/admin/security/2fa', route(async (req, res) => {
     const admin = await requireAccount(db, req, 'admin');
-    const requireAdmin2fa = req.body?.requireAdmin2fa === true;
     const requireStudent2fa = req.body?.requireStudent2fa === true;
-    if ((requireAdmin2fa || requireStudent2fa) && !await manualMailSender(db)) {
+    if (requireStudent2fa && !await manualMailSender(db)) {
       throw conflict('Connect a company mailbox (Gmail, Titan, or Microsoft 365) before enabling mandatory Email OTP 2FA.');
     }
-    const next: TwoFactorConfig = { requireAdmin2fa, requireStudent2fa };
+    const next: TwoFactorConfig = { requireAdmin2fa: false, requireStudent2fa };
     await transaction(db, async (tx) => {
       await saveSetting(tx, 'auth_2fa', JSON.stringify(next));
-      await audit(tx, admin.id, 'Updated 2FA Email OTP policy', '', `Admin/Staff: ${requireAdmin2fa ? 'Required' : 'Optional'} · Students: ${requireStudent2fa ? 'Required' : 'Optional'}`);
+      await audit(tx, admin.id, 'Updated 2FA Email OTP policy', '', `Admin/Staff: Password only · Students: ${requireStudent2fa ? 'Required' : 'Optional'}`);
     });
     res.json({ ...next, mailConnected: Boolean(await manualMailSender(db)) });
   }));
@@ -258,8 +258,8 @@ export function mountAuth(app: Express, db: WritableDatabase, hosted: boolean) {
 
     const cfg = await readTwoFactorConfig(db);
     const mailReady = Boolean(await manualMailSender(db));
-    const wantsTwoFactor = req.body?.useTwoFactor === true ||
-      (mailReady && (role === 'admin' ? cfg.requireAdmin2fa : cfg.requireStudent2fa));
+    // Admin/Staff login bypasses Email OTP so admins are never locked out while updating mail credentials.
+    const wantsTwoFactor = role === 'student' && (req.body?.useTwoFactor === true || (mailReady && cfg.requireStudent2fa));
 
     if (wantsTwoFactor) {
       const challenge = await sendEmailOtpChallenge(db, account, role, '2fa', req.body?.remember === true);
@@ -295,13 +295,14 @@ export function mountAuth(app: Express, db: WritableDatabase, hosted: boolean) {
     const identifier = field(req.body?.identifier, 'email or student ID', 254).toLowerCase();
     const role = req.body?.role;
     if (role !== 'admin' && role !== 'student') throw badRequest('Choose Student or Admin sign-in.');
+    if (role === 'admin') {
+      throw badRequest('Admin Email OTP is currently disabled. Sign in directly with your Admin email and password.');
+    }
     const account = await db.prepare(`SELECT ${accountFields} FROM accounts
       WHERE role = ? AND (email = ? COLLATE NOCASE OR id = ? COLLATE NOCASE OR roll_number = ? COLLATE NOCASE)`)
       .get(role, identifier, identifier, identifier) as unknown as AccountRow | undefined;
     if (!account) {
-      throw new RequestError(404, role === 'admin'
-        ? 'No Admin, Instructor, or Coordinator account matches that email.'
-        : 'No student account matches that email or student ID.');
+      throw new RequestError(404, 'No student account matches that email or student ID.');
     }
     if (account.accountStatus !== 'active') throw new RequestError(403, 'This account is inactive. Contact PBS for help.');
     if (account.role === 'student' && await db.prepare("SELECT 1 FROM student_admissions WHERE account_id = ? AND approved_at = ''").get(account.id)) {

@@ -18,10 +18,10 @@ export function MailConnectionSettings({onSaved}:{onSaved?:()=>Promise<unknown>}
   async function saved(message:string){setDialog(undefined);setNotice(message);await Promise.all([resource.refresh(),twoFa.refresh()]);await onSaved?.();}
   const providerLabel=(p:'titan'|'microsoft'|'gmail')=>p==='gmail'?'Google Gmail SMTP':p==='titan'?'Titan SMTP':'Microsoft 365';
 
-  async function saveTwoFa(nextAdmin:boolean,nextStudent:boolean){
+  async function saveTwoFa(nextStudent:boolean){
     setTfaBusy(true);setTfaError('');setNotice('');
     try{
-      await send('/admin/security/2fa',{requireAdmin2fa:nextAdmin,requireStudent2fa:nextStudent},'PUT');
+      await send('/admin/security/2fa',{requireAdmin2fa:false,requireStudent2fa:nextStudent},'PUT');
       await twoFa.refresh();
       setNotice('2-Factor Email OTP policy updated.');
     }catch(e){setTfaError(messageFrom(e));}finally{setTfaBusy(false);}
@@ -90,19 +90,15 @@ export function MailConnectionSettings({onSaved}:{onSaved?:()=>Promise<unknown>}
     }}><p className="pbs-muted">Remove the encrypted Gmail App Password from PBS.</p><PasswordInput label="Current PBS administrator password" name="pbsAdminConfirm" autoComplete="off" required/></DialogForm>}
   </Panel>
 
-  {twoFa.data&&<Panel title="2-Factor Authentication (Email OTP)" action={<Status value={twoFa.data.requireAdmin2fa||twoFa.data.requireStudent2fa?'Required':'Optional'}/>}>
+  {twoFa.data&&<Panel title="2-Factor Authentication (Email OTP)" action={<Status value={twoFa.data.requireStudent2fa?'Students required':'Optional'}/>}>
     <FormError error={twoFa.error||tfaError}/>
-    <p className="pbs-muted">Users can always choose <strong>Sign in with Email OTP</strong> or <strong>2-Factor Auth</strong> on the login screen. Enable mandatory 2FA below to require a 6-digit Email OTP after every password sign-in.</p>
+    <p className="pbs-muted">Admin / Staff sign-in currently uses <strong>email &amp; password directly</strong> (no Email OTP) so you can always access OneDrive &amp; email settings even if a mailbox password changes.</p>
     <div className="pbs-live-form">
       <label className="pbs-check">
-        <input type="checkbox" disabled={tfaBusy||!twoFa.data.mailConnected} checked={twoFa.data.requireAdmin2fa} onChange={e=>void saveTwoFa(e.target.checked,twoFa.data!.requireStudent2fa)}/>
-        <span><ShieldCheck size={14} style={{verticalAlign:'-2px',marginRight:4}}/>Require Email OTP (2FA) on password sign-in for Admin, Instructors &amp; Coordinators</span>
+        <input type="checkbox" disabled={tfaBusy||!twoFa.data.mailConnected} checked={twoFa.data.requireStudent2fa} onChange={e=>void saveTwoFa(e.target.checked)}/>
+        <span><ShieldCheck size={14} style={{verticalAlign:'-2px',marginRight:4}}/>Require Email OTP (2FA) on password sign-in for Students</span>
       </label>
-      <label className="pbs-check">
-        <input type="checkbox" disabled={tfaBusy||!twoFa.data.mailConnected} checked={twoFa.data.requireStudent2fa} onChange={e=>void saveTwoFa(twoFa.data!.requireAdmin2fa,e.target.checked)}/>
-        <span>Require Email OTP (2FA) on password sign-in for Students</span>
-      </label>
-      {!twoFa.data.mailConnected&&<p className="pbs-muted pbs-small">Connect a company mailbox above to enable mandatory 2FA OTP emails.</p>}
+      {!twoFa.data.mailConnected&&<p className="pbs-muted pbs-small">Connect a working company mailbox above to enable Student Email OTP 2FA.</p>}
     </div>
   </Panel>}
   </div>;
