@@ -18,6 +18,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: Account) => void 
   const { brand } = useBranding();
   const [role, setRole] = useState<Role>('student');
   const [authMode, setAuthMode] = useState<'password' | 'otp'>('password');
+  const [useTwoFactor, setUseTwoFactor] = useState(false);
   const [challenge, setChallenge] = useState<OtpChallenge | null>(null);
   const [otpCode, setOtpCode] = useState('');
   const [cooldown, setCooldown] = useState(0);
@@ -29,6 +30,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: Account) => void 
   const [status, setStatus] = useState<EnrollmentStatus>();
   const student = role === 'student';
   const mandatory2fa = Boolean(student ? twoFaStatus?.requireStudent2fa : twoFaStatus?.requireAdmin2fa);
+  const willUseOtp = mandatory2fa || useTwoFactor;
 
   useEffect(() => {
     api<{ otpAvailable: boolean; requireAdmin2fa: boolean; requireStudent2fa: boolean }>('/auth/2fa-status')
@@ -44,6 +46,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: Account) => void 
 
   function switchRole(next: Role) {
     setRole(next);
+    setUseTwoFactor(next === 'admin');
     setChallenge(null);
     setOtpCode('');
     setError('');
@@ -71,7 +74,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: Account) => void 
         password: String(form.get('password') || ''),
         role,
         remember: form.has('remember'),
-        useTwoFactor: form.has('useTwoFactor'),
+        useTwoFactor: willUseOtp,
       });
       if (result.twoFactorRequired && result.challengeId && result.maskedEmail) {
         setChallenge({
@@ -236,11 +239,16 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: Account) => void 
                 </p>
               ) : (
                 <label className="pbs-check">
-                  <input type="checkbox" name="useTwoFactor" /> Verify with Email OTP (2-Factor Auth)
+                  <input
+                    type="checkbox"
+                    name="useTwoFactor"
+                    checked={useTwoFactor}
+                    onChange={(e) => setUseTwoFactor(e.target.checked)}
+                  /> Verify with Email OTP (2-Factor Auth)
                 </label>
               )}
               <button className="pbs-button pbs-button-primary pbs-login-submit" type="submit" disabled={busy}>
-                {busy ? 'Signing in…' : mandatory2fa ? 'Continue to Email OTP' : 'Sign in'} <ArrowRight />
+                {busy ? 'Signing in…' : willUseOtp ? 'Continue to Email OTP' : 'Sign in'} <ArrowRight />
               </button>
             </form>
             <div className="pbs-google-divider">or</div>
