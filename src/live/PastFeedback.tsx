@@ -1,14 +1,14 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
 import {
   Award, BookOpen, Briefcase, Check, CheckCircle2, Cloud, Copy, Download, ExternalLink as ExtIcon,
-  Gift, Mail, Pause, Pencil, Play, Plus, RefreshCw, Send, Star, Trash2, Video
+  FileText, Gift, Mail, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Send, Star, Trash2, Upload, Video
 } from 'lucide-react';
 import { PortalBrand, PortalDialog } from '../components/student-dashboard/PortalUI';
 import type { CertificateTemplate } from './academy-types';
 import { messageFrom, send } from './api';
 import { useBranding } from './Branding';
 import type { CourseLead } from './education-types';
-import { renderOfficialSampleCertificatePng } from './sample-certificate-render';
+import { convertSampleCertFileToDataUrl, renderOfficialSampleCertificatePng } from './sample-certificate-render';
 import { Button, dateLabel, DialogForm, Empty, Field, FormError, Input, Panel, Status, useApiResource, value } from './ui';
 import './past-feedback.css';
 
@@ -46,6 +46,8 @@ export interface PublicShowcaseResponse {
   brochureReviews: ShowcaseFeedbackItem[];
   courses: { id: string; title: string }[];
   sampleTemplate?: CertificateTemplate;
+  hasCustomSampleCertificate?: boolean;
+  sampleCertificateUrl?: string;
 }
 
 export function directDownloadUrl(url: string): string {
@@ -165,10 +167,9 @@ function PortraitVideoCard({ item, onPlay }: { item: ShowcaseFeedbackItem; onPla
           </div>
         </button>
       </div>
-      {/* Student feedback & details directly below the portrait video box */}
       <div className="pbs-portrait-body">
         <div className="pbs-video-meta-top">
-          <strong style={{ fontSize: 14, color: '#142B42' }}>{item.studentName}</strong>
+          <strong style={{ fontSize: 14, color: '#0A1D30' }}>{item.studentName}</strong>
         </div>
         <p style={{ margin: 0, fontSize: 11.5, color: '#476177', lineHeight: 1.35 }}>
           {item.qualification ? `${item.qualification} · ` : ''}{item.courseTitle}
@@ -193,15 +194,15 @@ function PortraitVideoCard({ item, onPlay }: { item: ShowcaseFeedbackItem; onPla
 }
 
 /* ============================================================================
-   1. EXPLORE COURSES SHOWCASE:
-      - OFFICIAL PBS CERTIFICATE OF COMPLETION (EXACT BLUEPRINT DESIGN — NO WELCOME KIT IMAGE)
+   1. EXPLORE COURSES SHOWCASE (PBS WEBSITE THEME):
+      - ADMIN-MANAGED SAMPLE CERTIFICATE (PDF/Image upload or auto PBS render)
       - TOP 5 PORTRAIT (9:16) VIDEO FEEDBACK (5-grid + continuous scroll + play)
-      - DEDUPLICATED TEXT REVIEWS (never repeats anyone shown in videos)
+      - DEDUPLICATED TEXT REVIEWS
    ============================================================================ */
 export function ExploreFeedbackAndCertificate() {
   const { brand } = useBranding();
   const { data } = useApiResource<PublicShowcaseResponse>('/public/showcase-feedback');
-  const [certPng, setCertPng] = useState('');
+  const [fallbackCertPng, setFallbackCertPng] = useState('');
   const [viewMode, setViewMode] = useState<'scroll' | 'grid'>('scroll');
   const [scrollPaused, setScrollPaused] = useState(false);
   const [activeVideo, setActiveVideo] = useState<ShowcaseFeedbackItem | null>(null);
@@ -213,23 +214,27 @@ export function ExploreFeedbackAndCertificate() {
     (r) => !videoIdSet.has(r.id) && !videoPersonSet.has(`${r.studentName.trim().toLowerCase()}|${r.courseTitle.trim().toLowerCase()}`)
   );
 
+  const customCertUrl = data?.sampleCertificateUrl || '';
+
   useEffect(() => {
+    if (customCertUrl) return;
     let mounted = true;
     void renderOfficialSampleCertificatePng(brand, data?.sampleTemplate).then((url) => {
-      if (mounted && url) setCertPng(url);
+      if (mounted && url) setFallbackCertPng(url);
     });
     return () => { mounted = false; };
-  }, [brand, data?.sampleTemplate]);
+  }, [brand, data?.sampleTemplate, customCertUrl]);
 
+  const displayedCertSrc = customCertUrl || fallbackCertPng || '/brochure-assets/sample-certificate.svg';
   const activeEmbed = activeVideo ? resolveVideoEmbed(activeVideo.playbackUrl || activeVideo.videoUrl) : null;
 
   return (
     <div className="pbs-showcase-extras">
-      {/* Official PBS Certificate Showcase (Exact Blueprint Certificate Colors & Artwork — Zero Welcome Kit Image) */}
+      {/* Executive Navy & Gold Certificate Showcase matching PBS Website Theme */}
       <section className="pbs-cert-showcase" aria-label="Official Pragmatic BIM Solution Sample Certificate">
         <div className="pbs-cert-visual-frame">
           <img
-            src={certPng || '/brochure-assets/sample-certificate.svg'}
+            src={displayedCertSrc}
             alt="Official Pragmatic BIM Solution Certificate of Completion Sample"
             loading="lazy"
           />
@@ -239,7 +244,7 @@ export function ExploreFeedbackAndCertificate() {
           <span className="pbs-cert-kicker"><Award size={16} /> Official PBS Verified Certification</span>
           <h3>Your Official Certificate of Completion</h3>
           <p>
-            Every graduate who completes their lessons, industrial practice assignments, and assessment receives this exact Pragmatic BIM Solution credential — complete with a unique credential reference, PBS Authorized Record seal, and instant online verification for recruiters.
+            Every graduate who completes their lessons, industrial practice assignments, and assessment receives this official Pragmatic BIM Solution credential — complete with a unique credential reference, PBS Authorized Record seal, and instant online verification for recruiters.
           </p>
           <ul className="pbs-cert-points">
             <li><span className="pbs-cert-bullet-dot" aria-hidden="true" />Unique PBS-CERT credential reference verifiable online at student.pragmaticbim.com</li>
@@ -248,7 +253,7 @@ export function ExploreFeedbackAndCertificate() {
             <li><span className="pbs-cert-bullet-dot" aria-hidden="true" />Documents verified training duration, course specialization &amp; ISO 19650 workflows</li>
           </ul>
           <div className="pbs-cert-kit-strip">
-            <Gift size={18} color="#B68928" style={{ flexShrink: 0 }} />
+            <Gift size={18} color="#D4A94D" style={{ flexShrink: 0 }} />
             <span>
               <strong>Free Welcome Kit Worth ₹2,000 Included:</strong> Branded PBS Backpack, Insulated Bottle, Diary, Pen &amp; USB Pen Drive with BIM Templates &amp; Families.
             </span>
@@ -256,7 +261,7 @@ export function ExploreFeedbackAndCertificate() {
         </div>
       </section>
 
-      {/* Top 5 Portrait (9:16) Student Video Testimonials — 5-Grid + Continuous Scroll + Play */}
+      {/* Top 5 Portrait (9:16) Student Video Testimonials */}
       {videos.length > 0 && (
         <section className="pbs-video-section" aria-label="Our student portrait video feedback">
           <div className="pbs-video-head">
@@ -305,7 +310,7 @@ export function ExploreFeedbackAndCertificate() {
         </section>
       )}
 
-      {/* Text-only Student Reviews (Strictly excludes anyone already in the Portrait Video section) */}
+      {/* Text-only Student Reviews (Excludes anyone already shown in Portrait Videos) */}
       {reviews.length > 0 && (
         <section className="pbs-video-section" aria-label="Verified past student reviews">
           <div className="pbs-video-head">
@@ -325,7 +330,7 @@ export function ExploreFeedbackAndCertificate() {
                     <span className="pbs-review-avatar">{initialsOf(item.studentName)}</span>
                   )}
                   <div>
-                    <strong style={{ display: 'block', fontSize: 14.5, color: '#142B42' }}>{item.studentName}</strong>
+                    <strong style={{ display: 'block', fontSize: 14.5, color: '#0A1D30' }}>{item.studentName}</strong>
                     <span className="pbs-review-timeline">
                       {item.qualification ? `${item.qualification} · ` : ''}{item.courseTitle}
                     </span>
@@ -378,7 +383,7 @@ export function ExploreFeedbackAndCertificate() {
             <div className="pbs-live-stack">
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <h3 style={{ margin: 0, fontSize: 21, color: '#142B42' }}>{activeVideo.studentName}</h3>
+                  <h3 style={{ margin: 0, fontSize: 21, color: '#0A1D30' }}>{activeVideo.studentName}</h3>
                   <StarRow rating={activeVideo.rating} />
                 </div>
                 <p className="pbs-muted" style={{ margin: '4px 0 0' }}>
@@ -412,7 +417,107 @@ export function ExploreFeedbackAndCertificate() {
 }
 
 /* ============================================================================
-   2. PUBLIC SHAREABLE PAST-STUDENT FEEDBACK PAGE (/feedback)
+   2. ADMIN SAMPLE CERTIFICATE UPLOADER (PDF OR IMAGE -> EXPLORE + BROCHURE PDF)
+   ============================================================================ */
+export function SampleCertificateAdmin({ onChanged }: { onChanged?: () => void }) {
+  const { brand } = useBranding();
+  const { data, error, refresh } = useApiResource<PublicShowcaseResponse>('/public/showcase-feedback');
+  const [fallbackPng, setFallbackPng] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [opError, setOpError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const customUrl = data?.sampleCertificateUrl || '';
+
+  useEffect(() => {
+    if (customUrl) return;
+    let active = true;
+    void renderOfficialSampleCertificatePng(brand, data?.sampleTemplate).then((url) => {
+      if (active && url) setFallbackPng(url);
+    });
+    return () => { active = false; };
+  }, [brand, data?.sampleTemplate, customUrl]);
+
+  async function handleUpload(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBusy(true); setOpError(''); setNotice('');
+    try {
+      const image = await convertSampleCertFileToDataUrl(file);
+      await send('/admin/showcase-assets/sample-certificate', { image }, 'PUT');
+      setNotice('Sample certificate updated! It is now live on both Explore Courses and every downloaded Course Brochure PDF.');
+      await refresh();
+      onChanged?.();
+    } catch (err) {
+      setOpError(messageFrom(err));
+    } finally {
+      setBusy(false);
+      e.target.value = '';
+    }
+  }
+
+  async function handleReset() {
+    if (!window.confirm('Remove custom sample certificate and revert to automatic PBS template preview?')) return;
+    setBusy(true); setOpError(''); setNotice('');
+    try {
+      await send('/admin/showcase-assets/sample-certificate', undefined, 'DELETE');
+      setNotice('Reverted to automatic PBS certificate template preview.');
+      await refresh();
+      onChanged?.();
+    } catch (err) {
+      setOpError(messageFrom(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Panel
+      title="Sample Certificate for Explore Courses & Brochure PDF"
+      action={<Status value={data?.hasCustomSampleCertificate ? 'Custom PDF/Image active' : 'Auto PBS template'} />}
+    >
+      <FormError error={error || opError} />
+      {notice && <p className="pbs-form-status" role="status">{notice}</p>}
+      <div className="pbs-sample-cert-admin-grid">
+        <div className="pbs-sample-cert-admin-thumb">
+          <img
+            src={customUrl || fallbackPng || '/brochure-assets/sample-certificate.svg'}
+            alt="Current Sample Certificate shown on Explore Courses & Brochure PDF"
+          />
+        </div>
+        <div className="pbs-live-stack">
+          <p className="pbs-muted" style={{ margin: 0 }}>
+            Upload your official sample certificate <strong>PDF</strong> (like <code>PBS-CERT-XXXX.pdf</code>) or <strong>JPG/PNG</strong> image. PBS automatically converts page 1 of your PDF into a crisp high-resolution preview and displays the exact same certificate on <strong>Explore Courses</strong> and inside every downloaded <strong>Course Brochure PDF</strong>.
+          </p>
+          <div className="pbs-actions">
+            <label className="pbs-button pbs-button-primary" style={{ cursor: 'pointer' }}>
+              <Upload size={15} /> {busy ? 'Processing PDF / Image…' : 'Upload Sample Certificate (PDF or Image)'}
+              <input
+                type="file"
+                accept="application/pdf,image/jpeg,image/png,image/webp"
+                hidden
+                disabled={busy}
+                onChange={(e) => void handleUpload(e)}
+              />
+            </label>
+            {data?.hasCustomSampleCertificate && (
+              <Button quiet disabled={busy} onClick={() => void handleReset()}>
+                <RotateCcw size={14} /> Reset to auto template
+              </Button>
+            )}
+          </div>
+          <p className="pbs-muted pbs-small" style={{ margin: 0 }}>
+            <FileText size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+            Tip: Upload a sample certificate PDF with a sample name (e.g. "Your Full Name" or a consented alumni certificate) so students see the exact official design.
+          </p>
+        </div>
+      </div>
+    </Panel>
+  );
+}
+
+/* ============================================================================
+   3. PUBLIC SHAREABLE PAST-STUDENT FEEDBACK PAGE (/feedback)
    ============================================================================ */
 export function PublicStudentFeedbackPage() {
   const { data } = useApiResource<PublicShowcaseResponse>('/public/showcase-feedback');
@@ -446,7 +551,7 @@ export function PublicStudentFeedbackPage() {
 
         <div>
           <p className="pbs-editorial-kicker">PBS Alumni &amp; Past Student Feedback</p>
-          <h1 style={{ margin: '4px 0 8px', fontSize: 26, color: '#142B42' }}>Share Your Learning &amp; Placement Story</h1>
+          <h1 style={{ margin: '4px 0 8px', fontSize: 26, color: '#0A1D30' }}>Share Your Learning &amp; Placement Story</h1>
           <p className="pbs-muted" style={{ margin: 0 }}>
             Share your written review and optional <strong>Portrait (vertical 9:16 phone)</strong> video feedback along with your course completion and placement details. Our Admin team reviews and archives your video to PBS Drive before publishing it on Explore Courses and our Course Brochure.
           </p>
@@ -459,7 +564,7 @@ export function PublicStudentFeedbackPage() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <CheckCircle2 size={26} color="#176BB7" />
               <div>
-                <h2 style={{ margin: 0, fontSize: 19, color: '#142B42' }}>Thank you for sharing your story!</h2>
+                <h2 style={{ margin: 0, fontSize: 19, color: '#0A1D30' }}>Thank you for sharing your story!</h2>
                 <p className="pbs-muted" style={{ margin: '4px 0 0' }}>{submittedMsg}</p>
               </div>
             </div>
@@ -582,7 +687,7 @@ export function PublicStudentFeedbackPage() {
 }
 
 /* ============================================================================
-   3. ADMIN PAST STUDENT FEEDBACK + PBS DRIVE VIDEO MANAGEMENT
+   4. ADMIN PAST STUDENT FEEDBACK + SAMPLE CERT + PBS DRIVE VIDEO MANAGEMENT
    ============================================================================ */
 interface AdminPastFeedbackResponse {
   items: ShowcaseFeedbackItem[];
@@ -648,6 +753,9 @@ export function PastFeedbackAdmin() {
         <div className="pbs-kpi-tile"><strong>{data?.counts.featuredVideos ?? 0} / 5</strong><span>Top 5 Portrait Videos (Explore)</span></div>
         <div className="pbs-kpi-tile"><strong>{data?.counts.featuredBrochure ?? 0} / 5</strong><span>Top 5 Text Feedback (Brochure)</span></div>
       </div>
+
+      {/* Admin Sample Certificate PDF / Image Manager */}
+      <SampleCertificateAdmin />
 
       <Panel
         title="Past Student Feedback (Portrait Videos Managed via PBS Drive + Brochure Top 5)"
@@ -733,10 +841,9 @@ export function PastFeedbackAdmin() {
 
                 {item.textFeedback && <p className="pbs-review-quote">“{item.textFeedback}”</p>}
 
-                {/* Admin Drive Video Management Box */}
                 <div className="pbs-admin-drive-box">
                   <div className="pbs-section-top">
-                    <strong style={{ fontSize: 12.5, color: '#142B42' }}>
+                    <strong style={{ fontSize: 12.5, color: '#0A1D30' }}>
                       Portrait Video Drive Management (Download student clip → Upload to PBS Drive → Save PBS Drive link)
                     </strong>
                     {item.videoUrl && (
@@ -990,7 +1097,7 @@ function AdminPastFeedbackDialog({
 }
 
 /* ============================================================================
-   4. ADMIN BROCHURE LEAD DELETE PANEL (SINGLE & BULK DELETE)
+   5. ADMIN BROCHURE LEAD DELETE PANEL (SINGLE & BULK DELETE)
    ============================================================================ */
 export function LeadDeletePanel({ onDeleted }: { onDeleted: () => void }) {
   const { data, error, refresh } = useApiResource<{ leads: CourseLead[] }>('/admin/leads');

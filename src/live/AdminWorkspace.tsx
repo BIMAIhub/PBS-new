@@ -38,7 +38,7 @@ import { BrandingAdmin } from './BrandingAdmin';
 import { LiveClassesAdmin } from './LiveClassesAdmin';
 import { StaffManager } from './StaffManager';
 import { AdminActivityMonitor } from './AdminActivity';
-import { LeadDeletePanel, PastFeedbackAdmin } from './PastFeedback';
+import { LeadDeletePanel, PastFeedbackAdmin, SampleCertificateAdmin } from './PastFeedback';
 import { resolveCourseCover } from './course-covers';
 import type { AdminAcademyData } from './academy-types';
 import type { Account, AdminWorkspaceData, Assignment, Course, CourseResource, Enrollment, Lesson, Module, Receipt, StudentRecord } from './types';
@@ -353,7 +353,7 @@ export function AdminWorkspace({ account, onAccount, onSignOut }: {
         {academy.data && <PaymentLedger data={data} academy={academy.data} open={(kind, enrollment) => show({ kind, enrollment })} onSaved={refreshAll} />}
         <ReceiptList receipts={data.receipts} onOpen={showReceipt} />
       </div>}
-      {data && academy.data && page === 'certificates' && <CertificateStudio courses={data.courses} records={academy.data.certificates} onSaved={refreshAll} />}
+      {data && academy.data && page === 'certificates' && <div className="pbs-live-stack"><SampleCertificateAdmin /><CertificateStudio courses={data.courses} records={academy.data.certificates} onSaved={refreshAll} /></div>}
       {page === 'course-feedback' && <div className="pbs-live-stack"><PastFeedbackAdmin /><AdminCourseFeedback /></div>}
       {data && page === 'integrations' && <Integrations courses={data.courses} enrollments={data.enrollments} onSaved={refreshAll} />}
       {academy.data && page === 'activity' && <ActivityLog events={academy.data.events} />}

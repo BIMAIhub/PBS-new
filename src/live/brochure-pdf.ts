@@ -20,21 +20,24 @@ interface BrochureFeedbackRow {
   textFeedback: string;
 }
 
-async function svgUrlToPng(url: string, width: number, height: number): Promise<string> {
+async function imageUrlToDataUrl(url: string, maxWidth = 1400): Promise<string> {
   if (typeof document === 'undefined' || typeof Image === 'undefined' || !url) return '';
   return new Promise<string>((resolve) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
       try {
+        const natW = img.naturalWidth || maxWidth;
+        const natH = img.naturalHeight || Math.round(maxWidth * 0.75);
+        const scale = Math.min(maxWidth / natW, 1);
         const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
+        canvas.width = Math.max(80, Math.round(natW * scale));
+        canvas.height = Math.max(60, Math.round(natH * scale));
         const ctx = canvas.getContext('2d');
         if (!ctx) return resolve('');
-        ctx.clearRect(0, 0, width, height);
-        ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/png'));
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.92));
       } catch {
         resolve('');
       }
@@ -44,16 +47,26 @@ async function svgUrlToPng(url: string, width: number, height: number): Promise<
   });
 }
 
-async function fetchShowcaseData(origin: string): Promise<{ brochureReviews: BrochureFeedbackRow[]; sampleTemplate?: CertificateTemplate }> {
+async function fetchShowcaseData(origin: string): Promise<{
+  brochureReviews: BrochureFeedbackRow[];
+  sampleTemplate?: CertificateTemplate;
+  sampleCertificateUrl?: string;
+}> {
   if (typeof window === 'undefined' || typeof fetch === 'undefined' || !origin) return { brochureReviews: [] };
   try {
     const base = origin.replace(/\/$/, '');
     const res = await fetch(`${base}/api/public/showcase-feedback`);
     if (!res.ok) return { brochureReviews: [] };
-    const data = (await res.json()) as { brochureReviews?: BrochureFeedbackRow[]; sampleTemplate?: CertificateTemplate };
+    const data = (await res.json()) as {
+      brochureReviews?: BrochureFeedbackRow[];
+      sampleTemplate?: CertificateTemplate;
+      sampleCertificateUrl?: string;
+    };
+    const certPath = data.sampleCertificateUrl || '';
     return {
       brochureReviews: Array.isArray(data.brochureReviews) ? data.brochureReviews.slice(0, 5) : [],
       sampleTemplate: data.sampleTemplate,
+      sampleCertificateUrl: certPath ? (certPath.startsWith('http') ? certPath : `${base}${certPath}`) : '',
     };
   } catch {
     return { brochureReviews: [] };
@@ -68,18 +81,21 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
   const baseOrigin = origin ? origin.replace(/\/$/, '') : '';
   const showcase = await fetchShowcaseData(origin);
 
-  const [logoPngs, officialCertPng] = await Promise.all([
+  const [logoPngs, customCertDataUrl] = await Promise.all([
     loadCompanyLogoPngs(origin).catch(() => ({} as Record<string, string>)),
-    renderOfficialSampleCertificatePng(course.brand, showcase.sampleTemplate, logo).catch(() => ''),
+    showcase.sampleCertificateUrl ? imageUrlToDataUrl(showcase.sampleCertificateUrl, 1480).catch(() => '') : Promise.resolve(''),
   ]);
-  const sampleCertPng =
-    officialCertPng ||
-    (baseOrigin ? await svgUrlToPng(`${baseOrigin}/brochure-assets/sample-certificate.svg`, 1400, 1050).catch(() => '') : '');
+
+  let sampleCertPng = customCertDataUrl;
+  if (!sampleCertPng) {
+    sampleCertPng = await renderOfficialSampleCertificatePng(course.brand, showcase.sampleTemplate, logo).catch(() => '');
+  }
+  if (!sampleCertPng && baseOrigin) {
+    sampleCertPng = await imageUrlToDataUrl(`${baseOrigin}/brochure-assets/sample-certificate.svg`, 1400).catch(() => '');
+  }
   const topFeedback = showcase.brochureReviews;
 
   // EXACT OFFICIAL PBS CERTIFICATE BLUEPRINT COLOR THEME
-  // Sky-Ice Page Canvas (#EBF4FA), Soft Sky Sidebar (#CEE4F3), Warm Gold Divider (#D9B24C / #B68928),
-  // Deep Slate Navy Headings (#142B42), Blueprint Frame (#6D8FA8)
   const brand = course.brand;
   const pageSky = '#EBF4FA';
   const sidebarSky = '#CEE4F3';
@@ -143,25 +159,20 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
     pdf.text(lines, x, top + size * 0.35278, { lineHeightFactor: 1.22 });
   }
 
-  // Exact Certificate Blueprint Page Canvas (Sky-Ice + Subtle Blueprint Grid + Left Sky Strip + Gold Vertical Line + Slate Hairline Frame)
   function pageBackdrop(isCover = false) {
     fill('#F4F8FB');
     pdf.rect(0, 0, 210, 297, 'F');
-    // Main Sky-Ice Certificate Sheet
     fill(pageSky);
     pdf.rect(7, 7, 196, 283, 'F');
-    // Subtle Blueprint Gridlines
     stroke(gridLine);
     pdf.setLineWidth(0.15);
     for (let gx = 27; gx < 200; gx += 22) pdf.line(gx, 7, gx, 290);
     for (let gy = 27; gy < 288; gy += 22) pdf.line(7, gy, 203, gy);
-    // Left Sky Sidebar Accent Strip + Gold Vertical Divider (Signature Certificate Motif)
     const stripW = isCover ? 6 : 5;
     fill(sidebarSky);
     pdf.rect(7, 7, stripW, 283, 'F');
     fill(gold);
     pdf.rect(7 + stripW, 7, 1.1, 283, 'F');
-    // Outer Blueprint Hairline Frame
     stroke(borderBlue);
     pdf.setLineWidth(0.45);
     pdf.rect(7, 7, 196, 283, 'S');
@@ -176,7 +187,6 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
     drawPdfBrand(pdf, margin, 10, 19, 18, logo);
     fitted(brand.academyName, 39, 12.2, 118, 7, 10.5, navy, true);
     fitted(recipient ? `${course.title}  |  Prepared for ${recipient.name}` : course.title, 39, 20.5, 118, 7, 7.6, muted);
-    // Interactive APPLY ONLINE button
     fill(navy);
     pdf.roundedRect(161, 13.5, 32, 10.5, 2, 2, 'F');
     stroke(gold);
@@ -221,11 +231,10 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
     }
   }
 
-  // ==================== PAGE 1: CERTIFICATE BLUEPRINT THEME COVER (NO WELCOME KIT IMAGE) ====================
+  // ==================== PAGE 1: CERTIFICATE BLUEPRINT THEME COVER ====================
   function drawCoverPage() {
     pageBackdrop(true);
 
-    // Top Architectural Sky-Blue Split Header matching Official Certificate
     fill(sidebarSky);
     pdf.rect(14.1, 7, 188.9, 86, 'F');
     fill(gold);
@@ -235,14 +244,12 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
     fitted(brand.academyName, 43, 15, 96, 8, 12.5, navy, true);
     fitted(brand.tagline || 'BIM learning & professional practice', 43, 24.5, 96, 7, 7.8, muted);
 
-    // Gold Brochure Title (matching CERTIFICATE OF COMPLETION styling)
     label('OFFICIAL COURSE BROCHURE', margin, 42, 9.2, goldTitle, true);
     fitted(course.title, margin, 46, 122, 34, 21, navy, true);
     fill(gold);
     pdf.rect(margin, 81.5, 72, 1.2, 'F');
     label(`${course.modules.length} Structured Modules  |  ${lessonCount} Practical Lessons  |  Live Industrial Mentorship`, margin, 88.5, 7.8, slate);
 
-    // Right Header Highlight Box
     fill(cardWhite);
     pdf.roundedRect(142, 15, 52, 71, 2.5, 2.5, 'F');
     stroke(borderBlue);
@@ -272,7 +279,6 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
 
     y = 100;
 
-    // Personalized Student Banner
     if (recipient) {
       fill(cardWhite);
       pdf.roundedRect(margin, y, width, 18.5, 2, 2, 'F');
@@ -289,7 +295,7 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
       y += 22.5;
     }
 
-    // Exact Official PBS Certificate Highlight Right on Cover (Full Crisp 4:3 Render matching image_45355f.jpg)
+    // Admin-Managed Official PBS Certificate Sample Right on Cover
     label('OFFICIAL VERIFIED PBS CERTIFICATE OF COMPLETION (SAMPLE)', margin, y, 7.8, goldTitle, true);
     y += 3;
     const certBoxH = 88;
@@ -300,7 +306,7 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
     pdf.roundedRect(margin, y, width, certBoxH, 2.5, 2.5, 'S');
 
     const imgW = 106;
-    const imgH = 79.5; // Exact 4:3 aspect ratio matching official certificate
+    const imgH = 79.5;
     if (sampleCertPng) {
       fitPdfImage(pdf, sampleCertPng, margin + 4, y + 4.2, imgW, imgH);
       stroke(borderBlue);
@@ -312,7 +318,7 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
     const tw = width - imgW - 12.5;
     label('VERIFIED CREDENTIAL', tx, y + 11, 7.6, goldTitle, true);
     const certPoints = [
-      'Exact official Pragmatic BIM Solution blueprint certificate awarded on completion.',
+      'Official Pragmatic BIM Solution certificate awarded upon verified completion.',
       'Unique PBS-CERT credential ID verifiable online by global AEC recruiters.',
       'Official PBS Authorized Record seal & dual academic signatories.',
       'One-click LinkedIn Licenses & Certifications integration.',
@@ -330,7 +336,7 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
     pdf.link(tx, y + certBoxH - 13, tw, 9, { url: exploreUrl });
     y += certBoxH + 6;
 
-    // Clean Text-Only Free ₹2,000 Welcome Kit Strip (NO Welcome Kit Image)
+    // Text-Only Free ₹2,000 Welcome Kit Strip (Zero Image)
     fill(sidebarSky);
     pdf.roundedRect(margin, y, width, 20, 2, 2, 'F');
     stroke(borderBlue);
@@ -351,7 +357,6 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
     );
     y += 24;
 
-    // Interactive Quick-Action Links
     if (y + 12 < bottom) {
       const actions = [
         { text: 'VIEW COURSE & SYLLABUS >', link: courseUrl, bg: navy, fg: '#FFFFFF' },
@@ -374,14 +379,13 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
     }
   }
 
-  // ==================== PAGE 2: ALIGNED 14 COMPANIES + FEE COMPARISON + TOP 5 REVIEWS ====================
+  // ==================== PAGE 2: ALIGNED 14 COMPANIES + WORKFLOWS ====================
   function drawPlacementsAndOutcomesPage() {
     pdf.addPage();
     innerHeader();
 
     section('Where Our 50+ Placed Learners Work', 'Aligned directory of 14+ leading global & Indian AEC engineering firms hiring PBS-trained BIM talent.');
 
-    // Uniformly Aligned 14-Company Grid (5 + 5 + 4 centered)
     const rows = [
       HIRING_COMPANIES.slice(0, 5),
       HIRING_COMPANIES.slice(5, 10),
@@ -428,7 +432,6 @@ export async function buildBrochurePdf(course: CourseBrochure, origin: string, s
     });
     y += totalGridH + 7;
 
-    // Industry Tool Stack & Live Workflows Ribbon (Certificate Sky + Gold Accent)
     ensure(22);
     fill(sidebarSky);
     pdf.roundedRect(margin, y, width, 19.5, 2, 2, 'F');
