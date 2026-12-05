@@ -15,12 +15,18 @@ CREATE TABLE IF NOT EXISTS staff_assignments (
   UNIQUE(account_id, course_id, batch_id)
 );
 CREATE INDEX IF NOT EXISTS staff_assignments_account ON staff_assignments(account_id, course_id);
-CREATE TABLE IF NOT EXISTS google_oauth_states (
-  state_hash TEXT PRIMARY KEY,
+CREATE TABLE IF NOT EXISTS login_otps (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   login_tab TEXT NOT NULL CHECK(login_tab IN ('student','admin')),
-  redirect_uri TEXT NOT NULL,
-  expires_at INTEGER NOT NULL
+  purpose TEXT NOT NULL CHECK(purpose IN ('otp_login','2fa')),
+  code_hash TEXT NOT NULL,
+  remember INTEGER NOT NULL DEFAULT 0,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS login_otps_account ON login_otps(account_id, created_at DESC);
 CREATE TABLE IF NOT EXISTS gmail_mail_connections (
   admin_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
   email TEXT NOT NULL,

@@ -98,8 +98,13 @@ function cleanLineValue(value: string, maxLen: number): string {
 }
 
 export function extractEmails(text: string): string[] {
-  const matches = text.match(/\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/g) || [];
-  const unique = [...new Map(matches.map((m) => [m.toLowerCase(), m])).values()].filter((email) => {
+  const matches: string[] = text.match(/\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/g) || [];
+  const deduped = new Map<string, string>();
+  for (const m of matches) {
+    const key = m.toLowerCase();
+    if (!deduped.has(key)) deduped.set(key, m);
+  }
+  const unique: string[] = [...deduped.values()].filter((email) => {
     const lower = email.toLowerCase();
     const [local, domain] = lower.split('@');
     if (!local || !domain) return false;

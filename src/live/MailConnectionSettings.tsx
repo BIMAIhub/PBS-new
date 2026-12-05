@@ -1,6 +1,6 @@
 import {useState} from 'react';
-import {Mail} from 'lucide-react';
-import {send} from './api';
+import {Mail, ShieldCheck} from 'lucide-react';
+import {messageFrom, send} from './api';
 import {Button,DialogForm,Input,Panel,PasswordInput,Status,FormError,useApiResource,value} from './ui';
 
 type MailConnection={provider:'titan'|'microsoft'|'gmail';revision:string;encryptionReady:boolean;
@@ -9,15 +9,27 @@ type MailConnection={provider:'titan'|'microsoft'|'gmail';revision:string;encryp
   microsoft:{email:string;name:string}|null;
   companySender:{id:string;email:string;provider:'titan'|'microsoft'|'gmail'}|null};
 
+type TwoFaSettings={requireAdmin2fa:boolean;requireStudent2fa:boolean;mailConnected:boolean};
+
 export function MailConnectionSettings({onSaved}:{onSaved?:()=>Promise<unknown>}) {
   const resource=useApiResource<MailConnection>('/admin/integrations/mail'),data=resource.data;
-  const [dialog,setDialog]=useState<'titan'|'gmail'|'microsoft'|'disconnect-titan'|'disconnect-gmail'>(),[notice,setNotice]=useState('');
-  async function saved(message:string){setDialog(undefined);setNotice(message);await resource.refresh();await onSaved?.();}
+  const twoFa=useApiResource<TwoFaSettings>('/admin/security/2fa');
+  const [dialog,setDialog]=useState<'titan'|'gmail'|'microsoft'|'disconnect-titan'|'disconnect-gmail'>(),[notice,setNotice]=useState(''),[tfaError,setTfaError]=useState(''),[tfaBusy,setTfaBusy]=useState(false);
+  async function saved(message:string){setDialog(undefined);setNotice(message);await Promise.all([resource.refresh(),twoFa.refresh()]);await onSaved?.();}
   const providerLabel=(p:'titan'|'microsoft'|'gmail')=>p==='gmail'?'Google Gmail SMTP':p==='titan'?'Titan SMTP':'Microsoft 365';
 
-  return <Panel title="Company mailing provider" action={<Status value={data?.companySender?'Connected':'Not connected'}/>}>
+  async function saveTwoFa(nextAdmin:boolean,nextStudent:boolean){
+    setTfaBusy(true);setTfaError('');setNotice('');
+    try{
+      await send('/admin/security/2fa',{requireAdmin2fa:nextAdmin,requireStudent2fa:nextStudent},'PUT');
+      await twoFa.refresh();
+      setNotice('2-Factor Email OTP policy updated.');
+    }catch(e){setTfaError(messageFrom(e));}finally{setTfaBusy(false);}
+  }
+
+  return <div className="pbs-live-stack"><Panel title="Company mailing provider" action={<Status value={data?.companySender?'Connected':'Not connected'}/>}>
     <FormError error={resource.error}/>
-    <p className="pbs-muted">Connect Google Gmail / Google Workspace, GoDaddy Professional Email / Titan, or Microsoft 365 to send PBS campaigns, job updates, fee reminders, and certificates.</p>
+    <p className="pbs-muted">Connect Google Gmail / Google Workspace, GoDaddy Professional Email / Titan, or Microsoft 365 to send PBS OTP codes, campaigns, job updates, fee reminders, and certificates.</p>
     {data?.companySender&&<p><strong>{data.companySender.email}</strong> · {providerLabel(data.companySender.provider)} · Selected for PBS mail</p>}
     {notice&&<p className="pbs-form-status" role="status">{notice}</p>}
     {data&&<>
@@ -76,5 +88,22 @@ export function MailConnectionSettings({onSaved}:{onSaved?:()=>Promise<unknown>}
     {data&&dialog==='disconnect-gmail'&&<DialogForm title="Remove saved Gmail connection" submit="Remove Gmail connection" onClose={()=>setDialog(undefined)} onSubmit={async form=>{
       await send('/admin/integrations/mail/gmail',{revision:data.revision,current:String(form.get('pbsAdminConfirm')||'')},'DELETE');await saved('Saved Gmail credentials removed.');
     }}><p className="pbs-muted">Remove the encrypted Gmail App Password from PBS.</p><PasswordInput label="Current PBS administrator password" name="pbsAdminConfirm" autoComplete="off" required/></DialogForm>}
-  </Panel>;
+  </Panel>
+
+  {twoFa.data&&<Panel title="2-Factor Authentication (Email OTP)" action={<Status value={twoFa.data.requireAdmin2fa||twoFa.data.requireStudent2fa?'Required':'Optional'}/>}>
+    <FormError error={twoFa.error||tfaError}/>
+    <p className="pbs-muted">Users can always choose <strong>Sign in with Email OTP</strong> or <strong>2-Factor Auth</strong> on the login screen. Enable mandatory 2FA below to require a 6-digit Email OTP after every password sign-in.</p>
+    <div className="pbs-live-form">
+      <label className="pbs-check">
+        <input type="checkbox" disabled={tfaBusy||!twoFa.data.mailConnected} checked={twoFa.data.requireAdmin2fa} onChange={e=>void saveTwoFa(e.target.checked,twoFa.data!.requireStudent2fa)}/>
+        <span><ShieldCheck size={14} style={{verticalAlign:'-2px',marginRight:4}}/>Require Email OTP (2FA) on password sign-in for Admin, Instructors &amp; Coordinators</span>
+      </label>
+      <label className="pbs-check">
+        <input type="checkbox" disabled={tfaBusy||!twoFa.data.mailConnected} checked={twoFa.data.requireStudent2fa} onChange={e=>void saveTwoFa(twoFa.data!.requireAdmin2fa,e.target.checked)}/>
+        <span>Require Email OTP (2FA) on password sign-in for Students</span>
+      </label>
+      {!twoFa.data.mailConnected&&<p className="pbs-muted pbs-small">Connect a company mailbox above to enable mandatory 2FA OTP emails.</p>}
+    </div>
+  </Panel>}
+  </div>;
 }

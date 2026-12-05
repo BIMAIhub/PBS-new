@@ -1,9 +1,12 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import type { Account, Role, StaffRole } from '../src/live/types.js';
-import { type Database, type WritableDatabase, transaction } from './database.js';
-import { RequestError, badRequest, field, limitAttempts, route } from './http.js';
+import { type Database, type WritableDatabase, makeId, transaction } from './database.js';
+import { audit, saveSetting, setting } from './academy-data.js';
+import { RequestError, badRequest, conflict, field, limitAttempts, route } from './http.js';
 import { hashPassword, validPassword, verifyPassword } from './passwords.js';
+import { manualMailSender } from './mail-senders.js';
+import { sendPortalMail } from './mail-transport.js';
 import { recordActivity, requestLocation } from './activity.js';
 
 export type AccountRow = Omit<Account, 'mustChangePassword'> & { mustChangePassword: number; passwordHash: string };
@@ -14,6 +17,9 @@ export const accountFields = `id, role, name, email, phone, roll_number AS rollN
   CASE WHEN role = 'admin' THEN COALESCE((SELECT staff_role FROM staff_roles WHERE account_id = accounts.id), 'admin') ELSE NULL END AS staffRole`;
 const cookieName = 'pbs_session';
 const hour = 60 * 60 * 1000;
+const OTP_TTL_MS = 10 * 60 * 1000;
+const OTP_COOLDOWN_MS = 30 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
 const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
 
 export function publicAccount(row: AccountRow): Account {
@@ -103,15 +109,97 @@ export async function renewAccountSession(db: Database, req: Request, res: Respo
   await startSession(db, req, res, accountId, false);
 }
 
-function googleOAuthConfig() {
-  const clientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
-  const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
-  return { configured: Boolean(clientId && clientSecret), clientId, clientSecret };
+interface TwoFactorConfig {
+  requireAdmin2fa: boolean;
+  requireStudent2fa: boolean;
 }
 
-function resolveOrigin(req: Request, hosted: boolean): string {
-  if (process.env.PBS_PUBLIC_ORIGIN) return new URL(process.env.PBS_PUBLIC_ORIGIN).origin;
-  return `${hosted ? 'https' : req.protocol}://${req.get('host')}`;
+async function readTwoFactorConfig(db: Database): Promise<TwoFactorConfig> {
+  try {
+    const parsed = JSON.parse((await setting(db, 'auth_2fa')) || '{}') as Partial<TwoFactorConfig>;
+    return {
+      requireAdmin2fa: parsed.requireAdmin2fa === true,
+      requireStudent2fa: parsed.requireStudent2fa === true,
+    };
+  } catch {
+    return { requireAdmin2fa: false, requireStudent2fa: false };
+  }
+}
+
+function maskEmail(email: string): string {
+  const [local, domain] = email.split('@');
+  if (!local || !domain) return email;
+  const visible = local.length <= 2 ? local.slice(0, 1) : local.slice(0, 2);
+  return `${visible}***@${domain}`;
+}
+
+function hashOtp(challengeId: string, code: string): string {
+  return createHash('sha256').update(`${challengeId}:${code}`).digest('hex');
+}
+
+function verifyHashMatch(expectedHex: string, actualHex: string): boolean {
+  const a = Buffer.from(expectedHex, 'hex');
+  const b = Buffer.from(actualHex, 'hex');
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+async function sendEmailOtpChallenge(
+  db: WritableDatabase,
+  account: AccountRow,
+  loginTab: 'student' | 'admin',
+  purpose: 'otp_login' | '2fa',
+  remember: boolean
+) {
+  const senderId = await manualMailSender(db);
+  if (!senderId) {
+    throw conflict('No company mailbox is connected yet. Ask the PBS Administrator to connect Titan, Gmail, or Microsoft 365 in OneDrive & email.');
+  }
+
+  const nowMs = Date.now();
+  const recent = await db
+    .prepare('SELECT created_at FROM login_otps WHERE account_id = ? ORDER BY created_at DESC LIMIT 1')
+    .get(account.id);
+  if (recent && nowMs - Number(recent.created_at) < OTP_COOLDOWN_MS) {
+    const waitSec = Math.ceil((OTP_COOLDOWN_MS - (nowMs - Number(recent.created_at))) / 1000);
+    throw new RequestError(429, `Please wait ${waitSec} seconds before requesting another OTP.`);
+  }
+
+  const challengeId = makeId();
+  const code = String(randomInt(100000, 1000000));
+  const codeHash = hashOtp(challengeId, code);
+  const expiresAt = nowMs + OTP_TTL_MS;
+
+  // Keep OTP out of the email subject line per OWASP/NIST best practices
+  const subject = purpose === '2fa'
+    ? 'PBS 2-Factor Verification Code'
+    : 'Your PBS Sign-In Verification Code';
+  const body = [
+    `Hello ${account.name},`,
+    '',
+    purpose === '2fa'
+      ? 'Use this 6-digit one-time verification code to complete your 2-factor sign-in to the PBS portal:'
+      : 'Use this 6-digit one-time verification code to sign in to your PBS portal account:',
+    '',
+    `Verification Code: ${code}`,
+    '',
+    'This code expires in 10 minutes and can only be used once.',
+    'PBS will never call or ask you to share this code. If you did not request this sign-in, ignore this email and change your password.',
+  ].join('\n');
+
+  await sendPortalMail(db, senderId, account.email, subject, body);
+
+  await transaction(db, async (tx) => {
+    await tx.prepare('DELETE FROM login_otps WHERE account_id = ? OR expires_at <= ?').run(account.id, nowMs);
+    await tx
+      .prepare('INSERT INTO login_otps (id, account_id, login_tab, purpose, code_hash, remember, attempts, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)')
+      .run(challengeId, account.id, loginTab, purpose, codeHash, Number(remember), expiresAt, nowMs);
+  });
+
+  return {
+    challengeId,
+    maskedEmail: maskEmail(account.email),
+    expiresInMinutes: 10,
+  };
 }
 
 export function mountAuth(app: Express, db: WritableDatabase, hosted: boolean) {
@@ -120,104 +208,35 @@ export function mountAuth(app: Express, db: WritableDatabase, hosted: boolean) {
     res.json({ account: account ? publicAccount(account) : null });
   }));
 
-  app.get('/api/auth/google/status', route(async (_req, res) => {
-    res.json({ configured: googleOAuthConfig().configured });
+  app.get('/api/auth/2fa-status', route(async (_req, res) => {
+    const [cfg, senderId] = await Promise.all([readTwoFactorConfig(db), manualMailSender(db)]);
+    const otpAvailable = Boolean(senderId);
+    res.json({
+      otpAvailable,
+      requireAdmin2fa: otpAvailable && cfg.requireAdmin2fa,
+      requireStudent2fa: otpAvailable && cfg.requireStudent2fa,
+    });
   }));
 
-  app.get('/api/auth/google/start', limitAttempts(24, hosted ? db : undefined), route(async (req, res) => {
-    const cfg = googleOAuthConfig();
-    if (!cfg.configured) {
-      return res.redirect(302, `/?auth_error=${encodeURIComponent('Google sign-in is not configured yet. Ask the administrator to add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Vercel environment settings.')}`);
-    }
-    const loginTab = req.query.role === 'admin' ? 'admin' : 'student';
-    const state = randomBytes(24).toString('base64url');
-    const redirectUri = `${resolveOrigin(req, hosted)}/api/auth/google/callback`;
-    await db.prepare('DELETE FROM google_oauth_states WHERE expires_at <= ?').run(Date.now());
-    await db.prepare('INSERT INTO google_oauth_states VALUES (?, ?, ?, ?)')
-      .run(tokenHash(state), loginTab, redirectUri, Date.now() + 10 * 60 * 1000);
-
-    const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
-    authUrl.searchParams.set('client_id', cfg.clientId);
-    authUrl.searchParams.set('redirect_uri', redirectUri);
-    authUrl.searchParams.set('response_type', 'code');
-    authUrl.searchParams.set('scope', 'openid email profile');
-    authUrl.searchParams.set('prompt', 'select_account');
-    authUrl.searchParams.set('state', state);
-    res.redirect(302, authUrl.toString());
+  app.get('/api/admin/security/2fa', route(async (req, res) => {
+    await requireAccount(db, req, 'admin');
+    const [cfg, senderId] = await Promise.all([readTwoFactorConfig(db), manualMailSender(db)]);
+    res.json({ ...cfg, mailConnected: Boolean(senderId) });
   }));
 
-  app.get('/api/auth/google/callback', limitAttempts(24, hosted ? db : undefined), route(async (req, res) => {
-    const fail = (msg: string) => res.redirect(302, `/?auth_error=${encodeURIComponent(msg)}`);
-    const cfg = googleOAuthConfig();
-    if (!cfg.configured) return fail('Google sign-in is not configured on this server.');
-    const code = String(req.query.code || '');
-    const state = String(req.query.state || '');
-    if (!code || !state) return fail('Google sign-in was cancelled or incomplete.');
-
-    const stateRow = await db.prepare('SELECT login_tab, redirect_uri, expires_at FROM google_oauth_states WHERE state_hash = ?').get(tokenHash(state));
-    await db.prepare('DELETE FROM google_oauth_states WHERE state_hash = ?').run(tokenHash(state));
-    if (!stateRow || Number(stateRow.expires_at) <= Date.now()) {
-      return fail('Your Google sign-in session expired. Please try again.');
+  app.put('/api/admin/security/2fa', route(async (req, res) => {
+    const admin = await requireAccount(db, req, 'admin');
+    const requireAdmin2fa = req.body?.requireAdmin2fa === true;
+    const requireStudent2fa = req.body?.requireStudent2fa === true;
+    if ((requireAdmin2fa || requireStudent2fa) && !await manualMailSender(db)) {
+      throw conflict('Connect a company mailbox (Gmail, Titan, or Microsoft 365) before enabling mandatory Email OTP 2FA.');
     }
-
-    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        code,
-        client_id: cfg.clientId,
-        client_secret: cfg.clientSecret,
-        redirect_uri: String(stateRow.redirect_uri),
-        grant_type: 'authorization_code',
-      }),
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!tokenRes.ok) return fail('Google sign-in could not be verified. Please try again.');
-    const tokens = (await tokenRes.json()) as { access_token?: string };
-    if (!tokens.access_token) return fail('Google sign-in did not return an access token.');
-
-    const profileRes = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
-      headers: { Authorization: `Bearer ${tokens.access_token}` },
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!profileRes.ok) return fail('Could not read your Google email profile.');
-    const profile = (await profileRes.json()) as { email?: string; email_verified?: boolean };
-    const email = (profile.email || '').trim().toLowerCase();
-    if (!email || profile.email_verified !== true) {
-      return fail('Use a verified Google email address to sign in.');
-    }
-
-    const loginTab = String(stateRow.login_tab) === 'admin' ? 'admin' : 'student';
-    const account = await db.prepare(`SELECT ${accountFields} FROM accounts WHERE role = ? AND email = ? COLLATE NOCASE`)
-      .get(loginTab, email) as unknown as AccountRow | undefined;
-    if (!account) {
-      return fail(loginTab === 'admin'
-        ? `No Admin, Instructor, or Coordinator account exists for ${email}. Ask the administrator to register this email.`
-        : `No approved student account found for ${email}. Apply for a course or sign in with your registered email.`);
-    }
-    if (account.accountStatus !== 'active') {
-      return fail('This account is inactive. Contact PBS for help.');
-    }
-    if (account.role === 'student' && await db.prepare("SELECT 1 FROM student_admissions WHERE account_id = ? AND approved_at = ''").get(account.id)) {
-      return fail('Your application is awaiting PBS approval. You can sign in once approved.');
-    }
-
+    const next: TwoFactorConfig = { requireAdmin2fa, requireStudent2fa };
     await transaction(db, async (tx) => {
-      if (account.mustChangePassword) {
-        await tx.prepare('UPDATE accounts SET must_change = 0 WHERE id = ?').run(account.id);
-      }
-      await startSession(tx, req, res, account.id, true);
+      await saveSetting(tx, 'auth_2fa', JSON.stringify(next));
+      await audit(tx, admin.id, 'Updated 2FA Email OTP policy', '', `Admin/Staff: ${requireAdmin2fa ? 'Required' : 'Optional'} · Students: ${requireStudent2fa ? 'Required' : 'Optional'}`);
     });
-    const actorRole = account.role === 'student' ? 'student' : (account.staffRole || 'admin');
-    await recordActivity(db, {
-      actorId: account.id,
-      actorName: account.name,
-      actorRole,
-      eventType: 'login',
-      detail: 'Signed in with Google',
-      location: requestLocation(req),
-    });
-    res.redirect(302, '/');
+    res.json({ ...next, mailConnected: Boolean(await manualMailSender(db)) });
   }));
 
   app.post('/api/auth/login', limitAttempts(12, hosted ? db : undefined), route(async (req, res) => {
@@ -230,6 +249,22 @@ export function mountAuth(app: Express, db: WritableDatabase, hosted: boolean) {
       .get(role, identifier, identifier, identifier) as unknown as AccountRow | undefined;
     const matches = await verifyPassword(password, account?.passwordHash ?? '');
     if (!account || !matches) throw new RequestError(401, 'Check your email or student ID and password.');
+    if (account.accountStatus !== 'active') throw new RequestError(403, 'This account is inactive. Contact PBS for help.');
+    if (account.role === 'student' && await db.prepare("SELECT 1 FROM student_admissions WHERE account_id = ? AND approved_at = ''").get(account.id)) {
+      throw new RequestError(403, 'Your application is awaiting PBS approval. Your sign-in details will be issued after approval.');
+    }
+
+    const cfg = await readTwoFactorConfig(db);
+    const mailReady = Boolean(await manualMailSender(db));
+    const wantsTwoFactor = req.body?.useTwoFactor === true ||
+      (mailReady && (role === 'admin' ? cfg.requireAdmin2fa : cfg.requireStudent2fa));
+
+    if (wantsTwoFactor) {
+      const challenge = await sendEmailOtpChallenge(db, account, role, '2fa', req.body?.remember === true);
+      res.json({ twoFactorRequired: true, ...challenge });
+      return;
+    }
+
     const signedIn = await transaction(db, async tx => {
       const latest = await findAccount(tx, account.id);
       if (!latest || latest.passwordHash !== account.passwordHash || latest.email !== account.email || latest.rollNumber !== account.rollNumber) {
@@ -249,6 +284,95 @@ export function mountAuth(app: Express, db: WritableDatabase, hosted: boolean) {
       actorRole,
       eventType: 'login',
       detail: 'Signed in with email & password',
+      location: requestLocation(req),
+    });
+    res.json({ account: signedIn });
+  }));
+
+  app.post('/api/auth/otp/request', limitAttempts(10, hosted ? db : undefined), route(async (req, res) => {
+    const identifier = field(req.body?.identifier, 'email or student ID', 254).toLowerCase();
+    const role = req.body?.role;
+    if (role !== 'admin' && role !== 'student') throw badRequest('Choose Student or Admin sign-in.');
+    const account = await db.prepare(`SELECT ${accountFields} FROM accounts
+      WHERE role = ? AND (email = ? COLLATE NOCASE OR id = ? COLLATE NOCASE OR roll_number = ? COLLATE NOCASE)`)
+      .get(role, identifier, identifier, identifier) as unknown as AccountRow | undefined;
+    if (!account) {
+      throw new RequestError(404, role === 'admin'
+        ? 'No Admin, Instructor, or Coordinator account matches that email.'
+        : 'No student account matches that email or student ID.');
+    }
+    if (account.accountStatus !== 'active') throw new RequestError(403, 'This account is inactive. Contact PBS for help.');
+    if (account.role === 'student' && await db.prepare("SELECT 1 FROM student_admissions WHERE account_id = ? AND approved_at = ''").get(account.id)) {
+      throw new RequestError(403, 'Your application is awaiting PBS approval. Sign-in is enabled after approval.');
+    }
+    const challenge = await sendEmailOtpChallenge(db, account, role, 'otp_login', req.body?.remember === true);
+    res.json(challenge);
+  }));
+
+  app.post('/api/auth/otp/resend', limitAttempts(10, hosted ? db : undefined), route(async (req, res) => {
+    const challengeId = field(req.body?.challengeId, 'verification session', 80);
+    const existing = await db
+      .prepare('SELECT account_id, login_tab, purpose, remember FROM login_otps WHERE id = ?')
+      .get(challengeId);
+    if (!existing) throw badRequest('Your verification session expired. Start sign-in again.');
+    const account = await findAccount(db, String(existing.account_id));
+    if (!account || account.accountStatus !== 'active') throw new RequestError(403, 'This account is inactive.');
+    const challenge = await sendEmailOtpChallenge(
+      db,
+      account,
+      String(existing.login_tab) === 'admin' ? 'admin' : 'student',
+      String(existing.purpose) === '2fa' ? '2fa' : 'otp_login',
+      Boolean(existing.remember)
+    );
+    res.json(challenge);
+  }));
+
+  app.post('/api/auth/otp/verify', limitAttempts(15, hosted ? db : undefined), route(async (req, res) => {
+    const challengeId = field(req.body?.challengeId, 'verification session', 80);
+    const code = field(req.body?.code, '6-digit OTP', 12).replace(/\s+/g, '');
+    if (!/^\d{6}$/.test(code)) throw badRequest('Enter the 6-digit verification code from your email.');
+
+    const row = await db.prepare('SELECT * FROM login_otps WHERE id = ?').get(challengeId);
+    if (!row) throw new RequestError(401, 'This verification code has expired or was already used. Request a new OTP.');
+    if (Number(row.expires_at) <= Date.now()) {
+      await db.prepare('DELETE FROM login_otps WHERE id = ?').run(challengeId);
+      throw new RequestError(401, 'This verification code has expired. Request a new OTP.');
+    }
+    if (Number(row.attempts) >= OTP_MAX_ATTEMPTS) {
+      await db.prepare('DELETE FROM login_otps WHERE id = ?').run(challengeId);
+      throw new RequestError(429, 'Too many incorrect OTP attempts. Request a new verification code.');
+    }
+
+    const candidateHash = hashOtp(challengeId, code);
+    if (!verifyHashMatch(String(row.code_hash), candidateHash)) {
+      const nextAttempts = Number(row.attempts) + 1;
+      if (nextAttempts >= OTP_MAX_ATTEMPTS) {
+        await db.prepare('DELETE FROM login_otps WHERE id = ?').run(challengeId);
+        throw new RequestError(429, 'Too many incorrect OTP attempts. Request a new verification code.');
+      }
+      await db.prepare('UPDATE login_otps SET attempts = ? WHERE id = ?').run(nextAttempts, challengeId);
+      throw new RequestError(401, `Incorrect verification code. ${OTP_MAX_ATTEMPTS - nextAttempts} attempt(s) remaining.`);
+    }
+
+    const signedIn = await transaction(db, async (tx) => {
+      const deleted = await tx.prepare('DELETE FROM login_otps WHERE id = ?').run(challengeId);
+      if (!deleted.changes) throw new RequestError(401, 'This verification code was already used.');
+      const latest = await findAccount(tx, String(row.account_id));
+      if (!latest || latest.accountStatus !== 'active') throw new RequestError(403, 'This account is inactive.');
+      if (latest.role === 'student' && await tx.prepare("SELECT 1 FROM student_admissions WHERE account_id = ? AND approved_at = ''").get(latest.id)) {
+        throw new RequestError(403, 'Your application is awaiting PBS approval.');
+      }
+      await startSession(tx, req, res, latest.id, Boolean(row.remember));
+      return publicAccount(latest);
+    });
+
+    const actorRole = signedIn.role === 'student' ? 'student' : (signedIn.staffRole || 'admin');
+    await recordActivity(db, {
+      actorId: signedIn.id,
+      actorName: signedIn.name,
+      actorRole,
+      eventType: 'login',
+      detail: String(row.purpose) === '2fa' ? 'Signed in with Password + Email OTP (2FA)' : 'Signed in with Email OTP',
       location: requestLocation(req),
     });
     res.json({ account: signedIn });

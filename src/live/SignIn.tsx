@@ -1,59 +1,158 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowRight, ArrowUpRight, BookOpen, GraduationCap, Layers, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, GraduationCap, KeyRound, Layers, Mail, RefreshCw, ShieldCheck } from 'lucide-react';
 import { PortalBrand } from '../components/student-dashboard/PortalUI';
-import { DialogForm, FormError, Input, PasswordInput, value } from './ui';
+import { Button, DialogForm, FormError, Input, PasswordInput, value } from './ui';
 import { api, messageFrom, send } from './api';
 import type { Account, EnrollmentStatus, Role } from './types';
 import { useBranding } from './Branding';
 import './roles-tickets.css';
 
-function GoogleMark() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-      <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.54 5.54 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.54-5.17 3.54-8.87z"/>
-      <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3c-1.08.72-2.45 1.15-4.05 1.15-3.12 0-5.77-2.11-6.72-4.96H1.29v3.09A12 12 0 0 0 12 24z"/>
-      <path fill="#FBBC05" d="M5.28 14.28A7.21 7.21 0 0 1 4.9 12c0-.79.14-1.56.38-2.28V6.63H1.29a12 12 0 0 0 0 10.74l3.99-3.09z"/>
-      <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.63l3.99 3.09c.95-2.85 3.6-4.97 6.72-4.97z"/>
-    </svg>
-  );
+interface OtpChallenge {
+  challengeId: string;
+  maskedEmail: string;
+  expiresInMinutes: number;
+  purpose: '2fa' | 'otp_login';
 }
 
 export function SignIn({ onSignedIn }: { onSignedIn: (account: Account) => void }) {
   const { brand } = useBranding();
   const [role, setRole] = useState<Role>('student');
-  const [error, setError] = useState(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get('auth_error') || '';
-  });
-  const [googleConfigured, setGoogleConfigured] = useState<boolean | null>(null);
+  const [authMode, setAuthMode] = useState<'password' | 'otp'>('password');
+  const [challenge, setChallenge] = useState<OtpChallenge | null>(null);
+  const [otpCode, setOtpCode] = useState('');
+  const [cooldown, setCooldown] = useState(0);
+  const [twoFaStatus, setTwoFaStatus] = useState<{ otpAvailable: boolean; requireAdmin2fa: boolean; requireStudent2fa: boolean } | null>(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState<'lookup' | null>(null);
   const [status, setStatus] = useState<EnrollmentStatus>();
   const student = role === 'student';
+  const mandatory2fa = Boolean(twoFaStatus && (student ? twoFaStatus.requireStudent2fa : twoFaStatus.requireAdmin2fa));
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.has('auth_error')) {
-      params.delete('auth_error');
-      const clean = params.toString();
-      window.history.replaceState({}, '', `${window.location.pathname}${clean ? `?${clean}` : ''}`);
-    }
-    api<{ configured: boolean }>('/auth/google/status')
-      .then((res) => setGoogleConfigured(res.configured))
-      .catch(() => setGoogleConfigured(false));
+    api<{ otpAvailable: boolean; requireAdmin2fa: boolean; requireStudent2fa: boolean }>('/auth/2fa-status')
+      .then(setTwoFaStatus)
+      .catch(() => setTwoFaStatus({ otpAvailable: false, requireAdmin2fa: false, requireStudent2fa: false }));
   }, []);
 
-  async function signIn(event: FormEvent<HTMLFormElement>) {
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setTimeout(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
+
+  function switchRole(next: Role) {
+    setRole(next);
+    setChallenge(null);
+    setOtpCode('');
+    setError('');
+    setNotice('');
+  }
+
+  function switchMode(next: 'password' | 'otp') {
+    setAuthMode(next);
+    setChallenge(null);
+    setOtpCode('');
+    setError('');
+    setNotice('');
+  }
+
+  async function signInPassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
     setBusy(true);
     setError('');
+    setNotice('');
     const form = new FormData(event.currentTarget);
     try {
-      const result = await send<{ account: Account }>('/auth/login', {
-        identifier: value(form, 'identifier'), password: String(form.get('password') || ''), role, remember: form.has('remember'),
+      const result = await send<{ account?: Account; twoFactorRequired?: boolean; challengeId?: string; maskedEmail?: string; expiresInMinutes?: number }>('/auth/login', {
+        identifier: value(form, 'identifier'),
+        password: String(form.get('password') || ''),
+        role,
+        remember: form.has('remember'),
+        useTwoFactor: form.has('useTwoFactor'),
+      });
+      if (result.twoFactorRequired && result.challengeId && result.maskedEmail) {
+        setChallenge({
+          challengeId: result.challengeId,
+          maskedEmail: result.maskedEmail,
+          expiresInMinutes: result.expiresInMinutes || 10,
+          purpose: '2fa',
+        });
+        setOtpCode('');
+        setCooldown(30);
+        setNotice(`2-Factor OTP sent to ${result.maskedEmail}. Enter the 6-digit code below.`);
+      } else if (result.account) {
+        onSignedIn(result.account);
+      }
+    } catch (problem) {
+      setError(messageFrom(problem));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function requestEmailOtp(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    const form = new FormData(event.currentTarget);
+    try {
+      const result = await send<{ challengeId: string; maskedEmail: string; expiresInMinutes: number }>('/auth/otp/request', {
+        identifier: value(form, 'identifier'),
+        role,
+        remember: form.has('remember'),
+      });
+      setChallenge({
+        challengeId: result.challengeId,
+        maskedEmail: result.maskedEmail,
+        expiresInMinutes: result.expiresInMinutes || 10,
+        purpose: 'otp_login',
+      });
+      setOtpCode('');
+      setCooldown(30);
+      setNotice(`6-digit OTP sent to ${result.maskedEmail}. Check your inbox (or spam folder).`);
+    } catch (problem) {
+      setError(messageFrom(problem));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function verifyOtp(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !challenge) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await send<{ account: Account }>('/auth/otp/verify', {
+        challengeId: challenge.challengeId,
+        code: otpCode.trim(),
       });
       onSignedIn(result.account);
+    } catch (problem) {
+      setError(messageFrom(problem));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resendOtp() {
+    if (busy || !challenge || cooldown > 0) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await send<{ challengeId: string; maskedEmail: string; expiresInMinutes: number }>('/auth/otp/resend', {
+        challengeId: challenge.challengeId,
+      });
+      setChallenge((prev) => prev ? { ...prev, challengeId: result.challengeId, maskedEmail: result.maskedEmail } : null);
+      setOtpCode('');
+      setCooldown(30);
+      setNotice(`A fresh 6-digit OTP has been sent to ${result.maskedEmail}.`);
     } catch (problem) {
       setError(messageFrom(problem));
     } finally {
@@ -85,33 +184,94 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: Account) => void 
           <p>{student ? 'Access your courses, live sessions, support tickets and BIM projects.' : 'Sign in with your assigned Admin, Instructor, or Coordinator email — your workspace opens automatically.'}</p>
         </div>
         <div className="pbs-role-control" role="group" aria-label="Account type">
-          <button type="button" disabled={busy} aria-pressed={student} onClick={() => { setRole('student'); setError(''); }}><GraduationCap /> Student</button>
-          <button type="button" disabled={busy} aria-pressed={!student} onClick={() => { setRole('admin'); setError(''); }}><ShieldCheck /> Admin</button>
+          <button type="button" disabled={busy} aria-pressed={student} onClick={() => switchRole('student')}><GraduationCap /> Student</button>
+          <button type="button" disabled={busy} aria-pressed={!student} onClick={() => switchRole('admin')}><ShieldCheck /> Admin</button>
         </div>
-        <form key={role} className="pbs-login-form" onSubmit={signIn}>
-          <FormError error={error} />
-          <Input label={student ? 'Email, roll number or student ID' : 'Admin / Staff email'} name="identifier"
-            type={student ? 'text' : 'email'} autoComplete="username" autoCapitalize="none" required />
-          <PasswordInput label="Password" name="password" autoComplete="current-password" required />
-          <label className="pbs-check"><input type="checkbox" name="remember" /> Keep me signed in</label>
-          <button className="pbs-button pbs-button-primary pbs-login-submit" type="submit" disabled={busy}>
-            {busy ? 'Signing in…' : 'Sign in'} <ArrowRight />
-          </button>
-        </form>
-        <div className="pbs-google-divider">or</div>
-        <a
-          className="pbs-google-btn"
-          href={`/api/auth/google/start?role=${role}`}
-          onClick={(e) => {
-            if (googleConfigured === false) {
-              e.preventDefault();
-              setError('Google sign-in needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET added in Vercel Environment Variables (redirect URI: /api/auth/google/callback).');
-            }
-          }}
-        >
-          <GoogleMark />
-          <span>Continue with Google ({student ? 'Student' : 'Admin / Staff'})</span>
-        </a>
+
+        {challenge ? (
+          <form className="pbs-login-form" onSubmit={verifyOtp}>
+            <FormError error={error} />
+            {notice && <p className="pbs-form-status" role="status">{notice}</p>}
+            <p className="pbs-muted" style={{ margin: 0 }}>
+              {challenge.purpose === '2fa' ? '2-Factor Verification' : 'Email OTP Sign-In'} · Code sent to <strong>{challenge.maskedEmail}</strong> (valid for {challenge.expiresInMinutes} minutes).
+            </p>
+            <Input
+              label="Enter 6-digit Email OTP"
+              name="otp"
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              pattern="[0-9]{6}"
+              placeholder="123456"
+              value={otpCode}
+              onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              required
+            />
+            <button className="pbs-button pbs-button-primary pbs-login-submit" type="submit" disabled={busy || otpCode.length !== 6}>
+              {busy ? 'Verifying OTP…' : 'Verify OTP & Sign in'} <ArrowRight />
+            </button>
+            <div className="pbs-actions" style={{ justifyContent: 'space-between' }}>
+              <Button quiet disabled={busy} onClick={() => { setChallenge(null); setOtpCode(''); setError(''); setNotice(''); }}>
+                <ArrowLeft size={15} /> Back
+              </Button>
+              <Button quiet disabled={busy || cooldown > 0} onClick={() => void resendOtp()}>
+                <RefreshCw size={15} /> {cooldown > 0 ? `Resend OTP (${cooldown}s)` : 'Resend OTP'}
+              </Button>
+            </div>
+          </form>
+        ) : authMode === 'password' ? (
+          <>
+            <form key={`pw-${role}`} className="pbs-login-form" onSubmit={signInPassword}>
+              <FormError error={error} />
+              {notice && <p className="pbs-form-status" role="status">{notice}</p>}
+              <Input label={student ? 'Email, roll number or student ID' : 'Admin / Staff email'} name="identifier"
+                type={student ? 'text' : 'email'} autoComplete="username" autoCapitalize="none" required />
+              <PasswordInput label="Password" name="password" autoComplete="current-password" required />
+              <label className="pbs-check"><input type="checkbox" name="remember" /> Keep me signed in</label>
+              {mandatory2fa ? (
+                <p className="pbs-muted pbs-small" style={{ margin: 0 }}>
+                  <ShieldCheck size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+                  2-Factor Auth is enabled — a 6-digit OTP will be emailed after password check.
+                </p>
+              ) : (
+                <label className="pbs-check">
+                  <input type="checkbox" name="useTwoFactor" /> Verify with Email OTP (2-Factor Auth)
+                </label>
+              )}
+              <button className="pbs-button pbs-button-primary pbs-login-submit" type="submit" disabled={busy}>
+                {busy ? 'Signing in…' : mandatory2fa ? 'Continue to Email OTP' : 'Sign in'} <ArrowRight />
+              </button>
+            </form>
+            <div className="pbs-google-divider">or</div>
+            <button type="button" className="pbs-google-btn" disabled={busy} onClick={() => switchMode('otp')}>
+              <Mail size={18} color="#176BB7" />
+              <span>Sign in with Email OTP ({student ? 'Student' : 'Admin / Staff'})</span>
+            </button>
+          </>
+        ) : (
+          <>
+            <form key={`otp-${role}`} className="pbs-login-form" onSubmit={requestEmailOtp}>
+              <FormError error={error} />
+              {notice && <p className="pbs-form-status" role="status">{notice}</p>}
+              <p className="pbs-muted pbs-small" style={{ margin: 0 }}>
+                Enter your registered {student ? 'student email or ID' : 'Admin, Instructor, or Coordinator email'} to receive a 6-digit login OTP.
+              </p>
+              <Input label={student ? 'Registered email, roll number or student ID' : 'Admin / Staff email'} name="identifier"
+                type={student ? 'text' : 'email'} autoComplete="username" autoCapitalize="none" required />
+              <label className="pbs-check"><input type="checkbox" name="remember" /> Keep me signed in</label>
+              <button className="pbs-button pbs-button-primary pbs-login-submit" type="submit" disabled={busy}>
+                {busy ? 'Sending OTP…' : 'Send 6-digit OTP to Email'} <Mail size={16} />
+              </button>
+            </form>
+            <div className="pbs-google-divider">or</div>
+            <button type="button" className="pbs-google-btn" disabled={busy} onClick={() => switchMode('password')}>
+              <KeyRound size={17} color="#176BB7" />
+              <span>Sign in with Password</span>
+            </button>
+          </>
+        )}
+
         <div className="pbs-login-admissions"><span>New to {brand.shortName}?</span>
           <a className="pbs-text-button" href="/explore">Explore courses</a>
         </div>
