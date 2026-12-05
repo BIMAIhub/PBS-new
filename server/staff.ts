@@ -322,7 +322,7 @@ export function mountStaff(app: Express, db: WritableDatabase, hosted: boolean) 
           COALESCE((SELECT eb.batch_id FROM enrollment_batches eb WHERE eb.enrollment_id = e.id), '') AS batchId,
           COALESCE((SELECT b.name FROM course_batches b JOIN enrollment_batches eb ON eb.batch_id = b.id WHERE eb.enrollment_id = e.id), 'All / Unassigned') AS batchName,
           (SELECT COUNT(*) FROM completions cp JOIN lessons l ON l.id = cp.lesson_id JOIN modules m ON m.id = l.module_id WHERE cp.account_id = a.id AND m.course_id = e.course_id) AS completedLessons,
-          COALESCE((SELECT SUM(w.watched_seconds) FROM lesson_watch_totals w JOIN lessons l ON l.id = w.lesson_id JOIN modules m ON m.id = l.module_id WHERE w.account_id = a.id AND m.course_id = e.course_id), 0) AS watchSeconds,
+          COALESCE((SELECT SUM(w.watched) FROM lesson_watch_totals w JOIN lessons l ON l.id = w.lesson_id JOIN modules m ON m.id = l.module_id WHERE w.account_id = a.id AND m.course_id = e.course_id), 0) AS watchSeconds,
           (SELECT COUNT(*) FROM live_attendance la JOIN live_classes lc ON lc.id = la.class_id WHERE la.account_id = a.id AND lc.course_id = e.course_id AND la.status = 'present') AS liveAttended
           FROM enrollments e
           JOIN accounts a ON a.id = e.account_id
