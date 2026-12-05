@@ -40,6 +40,8 @@ import { mountLearningFiles } from './learning-files.js';
 import { mountLearningResources } from './learning-resources.js';
 import { mountAcademyReset } from './academy-reset.js';
 import { mountCompanyLogos } from './company-logos.js';
+import { mountActivity } from './activity.js';
+import { mountStaff } from './staff.js';
 import { mountPush, runPushCycle, type PushSender } from './push.js';
 import type { graph,sendMicrosoftMail } from './microsoft.js';
 import { apiError, field, limitAttempts, RequestError, route } from './http.js';
@@ -85,12 +87,13 @@ export async function createPortalApp(hosted = false, dependencies: {microsoftGr
     next();
   });
   app.use('/api/admin/learning-quizzes',express.json({limit:'768kb'}));
+  app.use('/api/coordinator/quizzes',express.json({limit:'768kb'}));
   app.use('/api/admin/certificate-template',express.json({limit:'512kb'}));
   app.use('/api/admin/courses',express.json({limit:'512kb'}));
   app.use('/api', express.json({ limit: '256kb' }));
   app.use('/api', (req, res, next) => {
     const change = !['GET','HEAD','OPTIONS'].includes(req.method) &&
-      !/^\/(auth|push|notifications|jobs)(\/|$)/.test(req.path) && !/\/(watch|progress|playback)(\/|$)/.test(req.path);
+      !/^\/(auth|push|notifications|jobs|activity)(\/|$)/.test(req.path) && !/\/(watch|progress|playback)(\/|$)/.test(req.path);
     if (dependencies.defer && (change || req.path === '/notifications')) {
       const finished = new Promise<boolean>(resolve => {
         res.once('finish', () => resolve(res.statusCode < 400));
@@ -108,6 +111,8 @@ export async function createPortalApp(hosted = false, dependencies: {microsoftGr
     res.json({ status: 'ok' });
   }));
   mountAuth(app, db, hosted);
+  mountActivity(app, db);
+  mountStaff(app, db, hosted);
   mountBranding(app, db, hosted);
   mountDocumentStamp(app, db);
   mountLiveClasses(app, db, hosted);

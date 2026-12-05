@@ -8,6 +8,7 @@ import { badRequest, conflict, field, notFound, route } from './http.js';
 import { httpsLink } from './inputs.js';
 import { fileDownloadLocation } from './learning-files.js';
 import { graphContentLocation } from './microsoft.js';
+import { recordActivity, requestLocation } from './activity.js';
 import type { Account } from '../src/live/types.js';
 import type { LearningResource } from '../src/live/education-types.js';
 
@@ -89,7 +90,6 @@ async function resolveDirectDownloadUrl(db: Database, courseId: string, rawUrl: 
     } catch { /* try next admin or public fallback */ }
   }
 
-  // Public OneDrive Shares API fallback for shared links without Graph access
   try {
     const apiRes = await fetch(`https://api.onedrive.com/v1.0/shares/${shareTokenFor(rawUrl)}/root/content`, {
       method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(8000),
@@ -224,6 +224,16 @@ export function mountLearningResources(app:Express,db:WritableDatabase) {
   app.get('/api/learning-resources/:id/download',route(async(req,res)=>{
     const account=await requireAccount(db,req), resources=await learningResources(db,account),resource=resources.find(row=>row.id===req.params.id);
     if (!resource) throw notFound('This resource is unavailable or its module is locked.');
+    await recordActivity(db, {
+      actorId: account.id,
+      actorName: account.name,
+      actorRole: account.role === 'student' ? 'student' : (account.staffRole || 'admin'),
+      eventType: 'file_download',
+      courseId: resource.courseId,
+      targetId: resource.id,
+      detail: `Downloaded practice file: ${resource.title}`,
+      location: requestLocation(req),
+    });
     let directUrl='';
     if (resource.fileId) {
       directUrl=(await fileDownloadLocation(db,resource.fileId)).url;
@@ -234,9 +244,6 @@ export function mountLearningResources(app:Express,db:WritableDatabase) {
     }
     if (!directUrl) throw notFound('Ask PBS to reconnect this practice file.');
 
-    // Stream files up to 4 MB directly with Content-Disposition: attachment so PC & mobile
-    // download immediately without opening OneDrive or a preview tab. Larger files redirect
-    // straight to the resolved CDN download URL to avoid serverless body limits.
     try {
       const upstream = await fetch(directUrl, { redirect: 'follow', signal: AbortSignal.timeout(12000) });
       const contentType = upstream.headers.get('content-type') || 'application/octet-stream';
