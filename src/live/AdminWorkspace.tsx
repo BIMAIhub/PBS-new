@@ -39,7 +39,7 @@ import { LiveClassesAdmin } from './LiveClassesAdmin';
 import { StaffManager } from './StaffManager';
 import { AdminActivityMonitor } from './AdminActivity';
 import { LeadDeletePanel, PastFeedbackAdmin, SampleCertificateAdmin } from './PastFeedback';
-import { AdminHelpdeskAiSettings, AlwaysOnNotificationsPanel } from './Helpdesk';
+import { AlwaysOnNotificationsPanel } from './Helpdesk';
 import { resolveCourseCover } from './course-covers';
 import type { AdminAcademyData } from './academy-types';
 import type { Account, AdminWorkspaceData, Assignment, Course, CourseResource, Enrollment, Lesson, Module, Receipt, StudentRecord } from './types';
@@ -75,7 +75,7 @@ const groups: WorkspaceNavGroup<Page>[] = [
   { label: 'Academy settings', pages: [
     { id: 'mobile-app', label: 'PBS app & alerts', icon: Smartphone },
     { id: 'branding', label: 'Branding & appearance', icon: Paintbrush },
-    { id: 'integrations', label: 'OneDrive, email & AI', icon: Cloud },
+    { id: 'integrations', label: 'OneDrive & email', icon: Cloud },
     { id: 'activity', label: 'Activity log', icon: Activity },
     { id: 'data-reset', label: 'Reset student data', icon: Trash2 },
   ] },
@@ -308,7 +308,6 @@ export function AdminWorkspace({ account, onAccount, onSignOut }: {
       onHelp={() => show({ kind: 'help' })}
       searchActions={[
         { label: 'Add instructor / coordinator', icon: UserCog, run: () => navigate('staff') },
-        { label: 'PBS AI Helpdesk & Gemini key', icon: Cloud, run: () => navigate('integrations') },
         { label: 'Always-On app notifications', icon: Smartphone, run: () => navigate('mobile-app') },
         { label: 'Activity, attendance & tickets', icon: LifeBuoy, run: () => navigate('activity-monitor') },
         { label: 'Past student feedback & Top 5', icon: MessageSquare, run: () => navigate('course-feedback') },
@@ -362,7 +361,7 @@ export function AdminWorkspace({ account, onAccount, onSignOut }: {
         <CertificateStudio courses={data.courses} records={academy.data.certificates} onSaved={async () => { await refreshAll(); setCertRefreshTick((n) => n + 1); }} />
       </div>}
       {page === 'course-feedback' && <div className="pbs-live-stack"><PastFeedbackAdmin /><AdminCourseFeedback /></div>}
-      {data && page === 'integrations' && <div className="pbs-live-stack"><AdminHelpdeskAiSettings /><Integrations courses={data.courses} enrollments={data.enrollments} onSaved={refreshAll} /></div>}
+      {data && page === 'integrations' && <Integrations courses={data.courses} enrollments={data.enrollments} onSaved={refreshAll} />}
       {academy.data && page === 'activity' && <ActivityLog events={academy.data.events} />}
       {data && page === 'projects' && <Panel title="Project submissions">
         {!data.assignments.length && <Empty title="No submissions yet">Student projects appear here for review.</Empty>}

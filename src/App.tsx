@@ -7,7 +7,7 @@ import type { Account, Role } from './live/types';
 import { Button, FormError } from './live/ui';
 import { PublicCertificate } from './live/Certificates';
 import { clearPhoneNotifications, PublicMobileApp } from './live/MobileApp';
-import { AlwaysOnNotificationKeeper, StudentHelpdeskFloating } from './live/Helpdesk';
+import { AlwaysOnNotificationKeeper } from './live/Helpdesk';
 
 const PublicExplore = lazy(() => import('./live/Explore').then(module => ({ default: module.PublicExplore })));
 const PublicPortfolio = lazy(() => import('./live/PublicPortfolio').then(module => ({ default: module.PublicPortfolioPage })));
@@ -156,7 +156,6 @@ function Portal() {
     <Suspense fallback={<p className="pbs-route-loading" role="status">Loading workspace…</p>}>
       {renderWorkspace()}
     </Suspense>
-    {currentRole === 'student' && <StudentHelpdeskFloating />}
   </>;
 }
 

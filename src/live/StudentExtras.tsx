@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Award, LifeBuoy, Mail, MessageSquare, Plus, Send, Sparkles, Trophy } from 'lucide-react';
+import { Award, LifeBuoy, Mail, MessageSquare, Plus, Send, Trophy } from 'lucide-react';
 import { messageFrom, send } from './api';
-import { AlwaysOnNotificationsPanel, PbsAiHelpdeskChat } from './Helpdesk';
+import { AlwaysOnNotificationsPanel } from './Helpdesk';
 import type { Course } from './types';
 import { Button, dateTimeLabel, DialogForm, Empty, Field, FormError, Input, Panel, Status, useApiResource, value } from './ui';
 import './roles-tickets.css';
@@ -102,17 +102,17 @@ function CoordinatorTicketsBoard({ courses }: { courses: { id: string; title: st
   return (
     <div className="pbs-live-stack">
       <Panel
-        title="Coordinator Chat & Support Tickets"
+        title="PBS Helpdesk — Coordinator Chat & Support Tickets"
         action={<Button onClick={() => setCreating(true)}><Plus size={16} /> Raise a ticket</Button>}
       >
         <p className="pbs-muted">
-          Chat directly with your PBS Coordinator for Revit/Navisworks installation, software plugins, portal issues, or any account request. Automatic email updates are sent to both you and the Coordinator whenever a ticket is <strong>opened</strong>, <strong>replied to</strong>, or <strong>closed/resolved</strong>.
+          Chat directly with your PBS Coordinator for Revit/Navisworks installation, software plugins, portal issues, or any course question. Automatic email updates are sent to both you and the Coordinator whenever a ticket is <strong>opened</strong>, <strong>replied to</strong>, or <strong>closed/resolved</strong>.
         </p>
         <FormError error={error || opError} />
         {notice && <p className="pbs-form-status" role="status">{notice}</p>}
         {data && !data.tickets.length && (
           <Empty title="No support tickets yet">
-            Ask the <strong>PBS AI Helpdesk</strong> first for instant Revit/BIM help, or click <strong>Raise a ticket</strong> to chat with a PBS Coordinator.
+            Click <strong>Raise a ticket</strong> whenever you need Revit installation help, software troubleshooting, or Coordinator support.
           </Empty>
         )}
         <div className="pbs-live-stack">
@@ -205,10 +205,9 @@ function CoordinatorTicketsBoard({ courses }: { courses: { id: string; title: st
   );
 }
 
-/* Unified Student PBS Helpdesk Hub (AI Helpdesk + Coordinator Tickets + Instructor Q&A + Always-On Alerts) */
+/* Normal Student PBS Helpdesk Hub (Coordinator Tickets + Instructor Q&A + Always-On Alerts) */
 export function StudentTickets({ courses, embedded = false }: { courses: Course[]; embedded?: boolean }) {
-  const [tab, setTab] = useState<'ai' | 'coordinator' | 'instructor'>('ai');
-  const [ticketRefresh, setTicketRefresh] = useState(0);
+  const [tab, setTab] = useState<'coordinator' | 'instructor'>('coordinator');
   const simpleCourses = (courses || []).map((c) => ({ id: c.id, title: c.title }));
 
   if (embedded) {
@@ -218,9 +217,6 @@ export function StudentTickets({ courses, embedded = false }: { courses: Course[
   return (
     <div className="pbs-helpdesk-shell">
       <div className="pbs-helpdesk-tabs" role="group" aria-label="PBS Helpdesk sections">
-        <button type="button" className="pbs-helpdesk-tab" aria-pressed={tab === 'ai'} onClick={() => setTab('ai')}>
-          <Sparkles size={15} /> PBS AI Helpdesk
-        </button>
         <button type="button" className="pbs-helpdesk-tab" aria-pressed={tab === 'coordinator'} onClick={() => setTab('coordinator')}>
           <LifeBuoy size={15} /> Coordinator Chat &amp; Tickets
         </button>
@@ -229,14 +225,7 @@ export function StudentTickets({ courses, embedded = false }: { courses: Course[
         </button>
       </div>
 
-      {tab === 'ai' && (
-        <PbsAiHelpdeskChat
-          courses={simpleCourses}
-          onTicketCreated={() => setTicketRefresh((n) => n + 1)}
-          onJumpTickets={() => setTab('coordinator')}
-        />
-      )}
-      {tab === 'coordinator' && <CoordinatorTicketsBoard key={ticketRefresh} courses={simpleCourses} />}
+      {tab === 'coordinator' && <CoordinatorTicketsBoard courses={simpleCourses} />}
       {tab === 'instructor' && <StudentInstructorQA />}
 
       <AlwaysOnNotificationsPanel />
