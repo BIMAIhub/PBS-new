@@ -92,6 +92,12 @@ test('brochures, consented leads, historical credentials, scoped files and immut
       const campaign=await req(admin,'/admin/mail/campaigns',{title:'Alumni app guide',templateId:'app_guide',subject:'PBS app',body:'{{app_url}}',recipientMode:'alumni'},'POST',201);assert.equal(campaign.total,2);
       assert.equal((await templateVariables(db,origin,alumniId)).course,'Historical offline course');
       assert.equal((await templateVariables(db,origin,studentId)).course,'BIM practice course');
+      const navisworksId=(await req(admin,'/admin/courses',{title:'Autodesk Navisworks Manage',category:'Navisworks',fee:0,published:false},'POST',201)).course.id;
+      const beforeSecond=await db.prepare('SELECT * FROM accounts WHERE id=?').get(alumniId);
+      const secondCert=await req(admin,'/admin/past-students',{...body,courseId:navisworksId,originalNumber:'PBS/OFFLINE/2024/NW-01',fileId:'',requestKey:uuid()},'POST',201);
+      assert.equal(secondCert.created,false);assert.equal(secondCert.access.password,undefined);assert.equal(secondCert.access.studentId,alumniId);assert.deepEqual(await db.prepare('SELECT * FROM accounts WHERE id=?').get(alumniId),beforeSecond);
+      assert.equal((await req(alumni,'/student/past-training')).records.length,2);assert.equal((await req(alumni,'/student/academy')).certificates.length,2);
+      await req(admin,'/admin/past-students',{...body,courseId:navisworksId,fileId:'',requestKey:uuid()},'POST',409);
     });
     await t.test('course, module and video resources follow approved access and release rules',async()=>{
       const payload={courseId,scope:'module',moduleId,title:'Practice BIM model',description:'Download the model for this workflow',kind:'model',url:'https://example.org/practice.rvt',published:true};
