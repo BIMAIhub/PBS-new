@@ -5,6 +5,7 @@ interface LogoSource {
   domain: string;
   wikiTitle?: string;
   website?: string;
+  preferLocalSvg?: boolean;
 }
 
 const USER_AGENT = 'PragmaticBIMPortal/1.0 (https://student.pragmaticbim.com; info@pragmaticbim.com)';
@@ -40,9 +41,10 @@ const LOGO_SOURCES: Record<string, LogoSource> = {
     website: 'https://www.stantec.com/en',
   },
   zamil: {
-    domain: 'zamilindustrial.com',
-    urls: ['https://commons.wikimedia.org/wiki/Special:FilePath/Zamil_Industrial_Logo.svg'],
-    website: 'https://www.zamilindustrial.com/',
+    domain: 'zamilsteel.co.in',
+    urls: [],
+    website: 'https://www.zamilsteel.co.in/',
+    preferLocalSvg: true,
   },
   neilsoft: {
     domain: 'neilsoft.com',
@@ -53,6 +55,7 @@ const LOGO_SOURCES: Record<string, LogoSource> = {
     domain: 'pinnacleinfotech.com',
     urls: [],
     website: 'https://pinnacleinfotech.com/',
+    preferLocalSvg: true,
   },
   jacobs: {
     domain: 'jacobs.com',
@@ -221,6 +224,7 @@ async function fetchGoogleFavicon(domain: string): Promise<{ body: Buffer; conte
 async function resolveCompanyLogo(id: string, rasterOnly = false): Promise<{ body: Buffer; contentType: string } | null> {
   const source = LOGO_SOURCES[id];
   if (!source) return null;
+  if (source.preferLocalSvg && !rasterOnly) return null;
 
   for (const rawUrl of source.urls) {
     const url = rasterOnly ? asRasterCandidate(rawUrl) : rawUrl;
@@ -234,7 +238,7 @@ async function resolveCompanyLogo(id: string, rasterOnly = false): Promise<{ bod
       if (img) return img;
     }
   }
-  if (source.website) {
+  if (source.website && !source.preferLocalSvg) {
     const discovered = await discoverOfficialSiteLogos(source.website, rasterOnly);
     for (const url of discovered) {
       const img = await fetchImage(url, rasterOnly);
@@ -318,6 +322,6 @@ export function mountCompanyLogos(app: Express) {
       return sendLogoResponse(res, fetched);
     }
     res.set('Cache-Control', 'public, max-age=3600');
-    return res.redirect(302, `/company-logos/${id}.svg`);
+    return res.redirect(302, `/company-logos/${id}.svg?v=2`);
   });
 }
