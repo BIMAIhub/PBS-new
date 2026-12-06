@@ -52,13 +52,20 @@ const MAX_SAMPLE_CERT_CHARS = 2_400_000;
 const THANKS_COOLDOWN_MS = 12 * 60 * 60 * 1000;
 const SAMPLE_CERT_SETTING_KEY = 'showcase_sample_certificate_image';
 const SAMPLE_CERT_REV_KEY = 'showcase_sample_certificate_rev';
-const STREAM_CHUNK_BYTES = 2 * 1024 * 1024; // 2 MB chunk keeps every Range response well under Vercel's 4.5 MB limit
+const STREAM_CHUNK_BYTES = 1_536 * 1024; // 1.5 MB chunk keeps every Range response fast & well under Vercel's 4.5 MB limit
 const PROXY_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+interface ResolvedStreamCacheEntry {
+  url: string;
+  contentType: string;
+  expiresAt: number;
+}
+const resolvedStreamCache = new Map<string, ResolvedStreamCacheEntry>();
 
 interface ClassifiedVideo {
   mode: 'stream' | 'embed' | 'none';
   provider: 'gdrive' | 'youtube' | 'vimeo' | 'loom' | 'direct' | 'none';
-  streamSource: string;
+  streamSources: string[];
   posterSources: string[];
   previewEmbedUrl: string;
   playEmbedUrl: string;
@@ -67,7 +74,7 @@ interface ClassifiedVideo {
 function classifyVideoSource(rawUrl: string): ClassifiedVideo {
   const trimmed = rawUrl.trim();
   if (!trimmed) {
-    return { mode: 'none', provider: 'none', streamSource: '', posterSources: [], previewEmbedUrl: '', playEmbedUrl: '' };
+    return { mode: 'none', provider: 'none', streamSources: [], posterSources: [], previewEmbedUrl: '', playEmbedUrl: '' };
   }
   try {
     const u = new URL(trimmed);
@@ -81,7 +88,10 @@ function classifyVideoSource(rawUrl: string): ClassifiedVideo {
         return {
           mode: 'stream',
           provider: 'gdrive',
-          streamSource: `https://drive.usercontent.google.com/download?id=${enc}&export=download&confirm=t`,
+          streamSources: [
+            `https://drive.usercontent.google.com/download?id=${enc}&export=download&confirm=t`,
+            `https://drive.google.com/uc?export=download&id=${enc}&confirm=t`,
+          ],
           posterSources: [
             `https://drive.google.com/thumbnail?id=${enc}&sz=w720`,
             `https://lh3.googleusercontent.com/d/${enc}=w720`,
@@ -103,7 +113,7 @@ function classifyVideoSource(rawUrl: string): ClassifiedVideo {
         return {
           mode: 'embed',
           provider: 'youtube',
-          streamSource: '',
+          streamSources: [],
           posterSources: [
             `https://i.ytimg.com/vi/${enc}/hqdefault.jpg`,
             `https://i.ytimg.com/vi/${enc}/mqdefault.jpg`,
@@ -121,7 +131,7 @@ function classifyVideoSource(rawUrl: string): ClassifiedVideo {
         return {
           mode: 'embed',
           provider: 'vimeo',
-          streamSource: '',
+          streamSources: [],
           posterSources: [],
           previewEmbedUrl: `https://player.vimeo.com/video/${id}?autoplay=1&muted=1&loop=1&background=1&dnt=1`,
           playEmbedUrl: `https://player.vimeo.com/video/${id}?autoplay=1&title=0&byline=0&portrait=0&dnt=1`,
@@ -136,7 +146,7 @@ function classifyVideoSource(rawUrl: string): ClassifiedVideo {
         return {
           mode: 'embed',
           provider: 'loom',
-          streamSource: '',
+          streamSources: [],
           posterSources: [],
           previewEmbedUrl: `https://www.loom.com/embed/${enc}?hide_owner=true&hide_share=true&hide_title=true&hideEmbedTopBar=true&autoplay=1&muted=1`,
           playEmbedUrl: `https://www.loom.com/embed/${enc}?hide_owner=true&hide_share=true&hide_title=true&hideEmbedTopBar=true&autoplay=1`,
@@ -149,7 +159,7 @@ function classifyVideoSource(rawUrl: string): ClassifiedVideo {
         return {
           mode: 'embed',
           provider: 'none',
-          streamSource: '',
+          streamSources: [],
           posterSources: [],
           previewEmbedUrl: '',
           playEmbedUrl: trimmed,
@@ -160,7 +170,7 @@ function classifyVideoSource(rawUrl: string): ClassifiedVideo {
       return {
         mode: 'stream',
         provider: 'direct',
-        streamSource: dl.toString(),
+        streamSources: [dl.toString()],
         posterSources: [],
         previewEmbedUrl: '',
         playEmbedUrl: '',
@@ -171,7 +181,7 @@ function classifyVideoSource(rawUrl: string): ClassifiedVideo {
       return {
         mode: 'stream',
         provider: 'direct',
-        streamSource: trimmed,
+        streamSources: [trimmed],
         posterSources: [],
         previewEmbedUrl: '',
         playEmbedUrl: '',
@@ -180,7 +190,7 @@ function classifyVideoSource(rawUrl: string): ClassifiedVideo {
   } catch {
     // ignore malformed URL
   }
-  return { mode: 'none', provider: 'none', streamSource: '', posterSources: [], previewEmbedUrl: '', playEmbedUrl: '' };
+  return { mode: 'none', provider: 'none', streamSources: [], posterSources: [], previewEmbedUrl: '', playEmbedUrl: '' };
 }
 
 function sanitizeImageDataUrl(input: unknown, maxChars = MAX_PHOTO_CHARS): string {
@@ -266,18 +276,161 @@ function shapeFeedback(row: Record<string, unknown>, includePrivate = false): Pa
   };
 }
 
-function parseClampedRange(rangeHeader: string | undefined): { upstreamRange: string; requestedRange: boolean } {
+function parseClampedRange(rangeHeader: string | undefined): { start: number; end: number; requestedRange: boolean } {
   if (!rangeHeader) {
-    return { upstreamRange: `bytes=0-${STREAM_CHUNK_BYTES - 1}`, requestedRange: false };
+    return { start: 0, end: STREAM_CHUNK_BYTES - 1, requestedRange: false };
   }
   const match = /^bytes=(\d+)-(\d*)$/i.exec(rangeHeader.trim());
   if (!match) {
-    return { upstreamRange: `bytes=0-${STREAM_CHUNK_BYTES - 1}`, requestedRange: true };
+    return { start: 0, end: STREAM_CHUNK_BYTES - 1, requestedRange: true };
   }
   const start = Number.parseInt(match[1], 10);
   const rawEnd = match[2] ? Number.parseInt(match[2], 10) : start + STREAM_CHUNK_BYTES - 1;
   const end = Math.max(start, Math.min(rawEnd, start + STREAM_CHUNK_BYTES - 1));
-  return { upstreamRange: `bytes=${start}-${end}`, requestedRange: true };
+  return { start, end, requestedRange: true };
+}
+
+function extractDriveConfirmUrl(html: string, fallbackBase: string): string {
+  const formMatch =
+    html.match(/<form[^>]+id=["']download-form["'][^>]*action=["']([^"']+)["'][^>]*>([\s\S]*?)<\/form>/i) ||
+    html.match(/<form[^>]+action=["']([^"']*download[^"']*)["'][^>]*>([\s\S]*?)<\/form>/i);
+  if (!formMatch) return '';
+  try {
+    const target = new URL(formMatch[1].replace(/&amp;/g, '&'), fallbackBase);
+    const inputRe = /<input[^>]+type=["']hidden["'][^>]*>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = inputRe.exec(formMatch[2])) !== null) {
+      const name = m[0].match(/name=["']([^"']+)["']/i)?.[1];
+      const val = m[0].match(/value=["']([^"']*)["']/i)?.[1];
+      if (name && val !== undefined) target.searchParams.set(name, val);
+    }
+    return target.toString();
+  } catch {
+    return '';
+  }
+}
+
+function detectVideoMime(buf: Buffer, headerType: string): string {
+  if (buf.length >= 12 && buf.subarray(4, 8).toString('ascii') === 'ftyp') return 'video/mp4';
+  if (buf.length >= 4 && buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return 'video/webm';
+  if (buf.length >= 4 && buf.subarray(0, 4).toString('ascii') === 'OggS') return 'video/ogg';
+  const clean = headerType.split(';')[0].trim().toLowerCase();
+  if (clean === 'video/quicktime') return 'video/mp4';
+  if (clean.startsWith('video/')) return clean;
+  return 'video/mp4';
+}
+
+async function readRangeFromWebStream(
+  body: ReadableStream<Uint8Array> | null,
+  start: number,
+  end: number,
+  alreadySliced: boolean
+): Promise<{ buffer: Buffer; reachedEof: boolean }> {
+  if (!body) return { buffer: Buffer.alloc(0), reachedEof: true };
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let cursor = 0;
+  let collected = 0;
+  let reachedEof = false;
+  const maxBytes = end - start + 1;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done || !value) {
+        reachedEof = true;
+        break;
+      }
+
+      if (alreadySliced) {
+        const take = Math.min(value.byteLength, maxBytes - collected);
+        if (take > 0) {
+          chunks.push(take === value.byteLength ? value : value.subarray(0, take));
+          collected += take;
+        }
+        if (collected >= maxBytes) {
+          await reader.cancel().catch(() => {});
+          break;
+        }
+      } else {
+        const chunkStart = cursor;
+        const chunkEnd = cursor + value.byteLength - 1;
+        cursor += value.byteLength;
+
+        if (chunkEnd < start) continue;
+        const sliceStart = Math.max(0, start - chunkStart);
+        const sliceEnd = Math.min(value.byteLength, end - chunkStart + 1);
+        if (sliceEnd > sliceStart) {
+          const piece = value.subarray(sliceStart, sliceEnd);
+          chunks.push(piece);
+          collected += piece.byteLength;
+        }
+        if (chunkEnd >= end || collected >= maxBytes) {
+          await reader.cancel().catch(() => {});
+          break;
+        }
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  return { buffer: Buffer.concat(chunks), reachedEof };
+}
+
+async function fetchVideoUpstream(
+  candidateUrls: string[],
+  rangeHeader: string,
+  method: 'GET' | 'HEAD'
+): Promise<{ response: Response; finalUrl: string } | null> {
+  for (const url of candidateUrls) {
+    try {
+      const res = await fetch(url, {
+        method,
+        redirect: 'follow',
+        headers: {
+          'User-Agent': PROXY_USER_AGENT,
+          Range: rangeHeader,
+        },
+        signal: AbortSignal.timeout(12000),
+      });
+
+      if (!res.ok && res.status !== 206) {
+        await res.body?.cancel();
+        continue;
+      }
+
+      const rawCt = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      if (rawCt.includes('text/html') && method === 'GET') {
+        const html = (await res.text()).slice(0, 120_000);
+        const confirmed = extractDriveConfirmUrl(html, res.url || url);
+        if (confirmed) {
+          const retry = await fetch(confirmed, {
+            method: 'GET',
+            redirect: 'follow',
+            headers: { 'User-Agent': PROXY_USER_AGENT, Range: rangeHeader },
+            signal: AbortSignal.timeout(12000),
+          });
+          const retryCt = (retry.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+          if ((retry.ok || retry.status === 206) && !retryCt.includes('text/html')) {
+            return { response: retry, finalUrl: retry.url || confirmed };
+          }
+          await retry.body?.cancel();
+        }
+        continue;
+      }
+
+      if (rawCt.includes('application/json') || rawCt.includes('text/plain')) {
+        await res.body?.cancel();
+        continue;
+      }
+
+      return { response: res, finalUrl: res.url || url };
+    } catch {
+      // try next candidate
+    }
+  }
+  return null;
 }
 
 async function resolveCourseTitle(db: Database, courseId: string, fallbackTitle: string): Promise<string> {
@@ -428,63 +581,93 @@ export function mountShowcaseFeedback(
     }
     const rawUrl = String(row.hosted_video_url || row.video_url || '');
     const info = classifyVideoSource(rawUrl);
-    if (info.mode !== 'stream' || !info.streamSource) {
+    if (info.mode !== 'stream' || !info.streamSources.length) {
       res.status(404).end();
       return;
     }
 
-    const { upstreamRange } = parseClampedRange(req.headers.range);
-    try {
-      const upstream = await fetch(info.streamSource, {
-        redirect: 'follow',
-        headers: {
-          'User-Agent': PROXY_USER_AGENT,
-          Range: upstreamRange,
-        },
-        signal: AbortSignal.timeout(12000),
-      });
+    const { start, end, requestedRange } = parseClampedRange(req.headers.range);
+    const rangeStr = `bytes=${start}-${end}`;
+    const isHead = req.method === 'HEAD';
 
-      if (!upstream.ok && upstream.status !== 206) {
-        await upstream.body?.cancel();
-        res.status(502).end();
-        return;
-      }
+    const cached = resolvedStreamCache.get(id);
+    const candidates = cached && cached.expiresAt > Date.now()
+      ? [cached.url, ...info.streamSources.filter((u) => u !== cached.url)]
+      : info.streamSources;
 
-      const rawCt = (upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-      if (rawCt.includes('text/html') || rawCt.includes('application/json') || rawCt.includes('text/plain')) {
-        await upstream.body?.cancel();
-        res.status(502).end();
-        return;
-      }
+    const fetched = await fetchVideoUpstream(candidates, rangeStr, isHead ? 'HEAD' : 'GET');
+    if (!fetched) {
+      res.status(502).end();
+      return;
+    }
 
-      const buf = Buffer.from(await upstream.arrayBuffer());
-      if (!buf.length || buf.length > 4 * 1024 * 1024) {
-        res.status(502).end();
-        return;
-      }
+    const upstream = fetched.response;
+    const rawCt = (upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    const upstreamContentRange = upstream.headers.get('content-range') || '';
+    const upstreamContentLength = Number.parseInt(upstream.headers.get('content-length') || '0', 10) || 0;
 
-      // Sniff HTML error pages that lacked text/html header
-      const headAscii = buf.subarray(0, 64).toString('utf8').trimStart().toLowerCase();
+    if (isHead) {
+      await upstream.body?.cancel();
+      res.status(upstream.status === 206 && upstreamContentRange ? 206 : 200);
+      res.set('Content-Type', cached?.contentType || (rawCt.startsWith('video/') ? rawCt : 'video/mp4'));
+      res.set('Accept-Ranges', 'bytes');
+      if (upstreamContentRange) res.set('Content-Range', upstreamContentRange);
+      if (upstreamContentLength > 0) res.set('Content-Length', String(upstreamContentLength));
+      res.set('Content-Disposition', 'inline');
+      res.end();
+      return;
+    }
+
+    const alreadySliced = upstream.status === 206 && Boolean(upstreamContentRange);
+    const { buffer, reachedEof } = await readRangeFromWebStream(upstream.body, start, end, alreadySliced);
+    if (!buffer.length) {
+      res.status(502).end();
+      return;
+    }
+
+    // Verify the first chunk is not an HTML error page
+    if (start === 0) {
+      const headAscii = buffer.subarray(0, 64).toString('utf8').trimStart().toLowerCase();
       if (headAscii.startsWith('<!doctype') || headAscii.startsWith('<html')) {
         res.status(502).end();
         return;
       }
-
-      const contentType = rawCt.startsWith('video/') ? rawCt : 'video/mp4';
-      const contentRange = upstream.headers.get('content-range');
-
-      res.status(upstream.status === 206 && contentRange ? 206 : 200);
-      res.set('Content-Type', contentType);
-      res.set('Accept-Ranges', 'bytes');
-      if (contentRange) res.set('Content-Range', contentRange);
-      res.set('Content-Length', String(buf.length));
-      res.set('Content-Disposition', 'inline');
-      res.set('X-Content-Type-Options', 'nosniff');
-      res.set('Cache-Control', 'public, max-age=3600');
-      res.send(buf);
-    } catch {
-      res.status(502).end();
     }
+
+    const contentType = start === 0
+      ? detectVideoMime(buffer, rawCt)
+      : (cached?.contentType || (rawCt.startsWith('video/') ? rawCt : 'video/mp4'));
+
+    resolvedStreamCache.set(id, {
+      url: fetched.finalUrl,
+      contentType,
+      expiresAt: Date.now() + 15 * 60 * 1000,
+    });
+
+    const actualEnd = start + buffer.length - 1;
+    let outRange = '';
+    if (alreadySliced) {
+      const totalMatch = upstreamContentRange.match(/\/(\d+|\*)$/);
+      const totalStr = totalMatch ? totalMatch[1] : '*';
+      outRange = `bytes ${start}-${actualEnd}/${totalStr}`;
+    } else if (requestedRange || upstreamContentLength > buffer.length) {
+      const totalStr = upstreamContentLength > 0
+        ? String(upstreamContentLength)
+        : reachedEof
+        ? String(actualEnd + 1)
+        : '*';
+      outRange = `bytes ${start}-${actualEnd}/${totalStr}`;
+    }
+
+    res.status(outRange ? 206 : 200);
+    res.set('Content-Type', contentType);
+    res.set('Accept-Ranges', 'bytes');
+    if (outRange) res.set('Content-Range', outRange);
+    res.set('Content-Length', String(buffer.length));
+    res.set('Content-Disposition', 'inline');
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Cache-Control', 'public, max-age=3600');
+    res.send(buffer);
   }));
 
   // 3. Admin-Managed Sample Certificate (Uploaded from PDF or Image — Shared by Explore Courses & Brochure PDF)
@@ -755,6 +938,7 @@ export function mountShowcaseFeedback(
     const existing = await db.prepare('SELECT * FROM past_student_feedback WHERE id = ?').get(req.params.id);
     if (!existing) throw notFound('This feedback entry is unavailable.');
     const feedbackId = String(existing.id);
+    resolvedStreamCache.delete(feedbackId);
 
     const status = field(req.body?.status ?? existing.status, 'status', 20);
     if (!['pending', 'approved', 'rejected'].includes(status)) throw badRequest('Choose pending, approved, or rejected.');
@@ -818,6 +1002,7 @@ export function mountShowcaseFeedback(
     const existing = await db.prepare('SELECT id, student_name FROM past_student_feedback WHERE id = ?').get(req.params.id);
     if (!existing) throw notFound('This feedback entry is unavailable.');
     const feedbackId = String(existing.id);
+    resolvedStreamCache.delete(feedbackId);
     await transaction(db, async (tx) => {
       await tx.prepare('DELETE FROM past_student_feedback WHERE id = ?').run(feedbackId);
       await audit(tx, admin.id, 'Deleted past student feedback', feedbackId, String(existing.student_name));

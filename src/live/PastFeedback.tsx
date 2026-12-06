@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   Award, BookOpen, Briefcase, Check, CheckCircle2, Cloud, Copy, Download, ExternalLink as ExtIcon,
-  FileText, Gift, Mail, Maximize2, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Send, Star, Trash2, Upload, Video, Volume2, VolumeX
+  FileText, Gift, Mail, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Send, Star, Trash2, Upload, Video, Volume2, VolumeX, X
 } from 'lucide-react';
-import { PortalBrand, PortalDialog } from '../components/student-dashboard/PortalUI';
+import { PortalBrand } from '../components/student-dashboard/PortalUI';
 import type { CertificateTemplate } from './academy-types';
 import { messageFrom, send } from './api';
 import { useBranding } from './Branding';
@@ -115,14 +115,6 @@ function initialsOf(name: string): string {
   return name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || 'ST';
 }
 
-function formatClock(sec: number): string {
-  if (!Number.isFinite(sec) || sec < 0) return '0:00';
-  const total = Math.floor(sec);
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
-
 /* ============================================================================
    AUTO-PLAYING, LOCKED VIDEO PREVIEW CARD (NO RATIO BADGE, NO EXTERNAL LINKS)
    ============================================================================ */
@@ -174,7 +166,7 @@ function PortraitVideoCard({
               muted={!isUnmuted}
               loop
               playsInline
-              preload="metadata"
+              preload="auto"
               controlsList="nodownload noplaybackrate noremoteplayback"
               disablePictureInPicture
               draggable={false}
@@ -184,61 +176,36 @@ function PortraitVideoCard({
             <button
               type="button"
               className="pbs-video-click-shield"
-              aria-label={`Play ${item.studentName} story`}
+              aria-label={`Play ${item.studentName} video`}
               onClick={() => onOpenModal(item)}
             />
-            <div className="pbs-portrait-top-overlay">
-              <StarRow rating={item.rating} />
-            </div>
-            <div className="pbs-portrait-bottom-controls">
-              <button
-                type="button"
-                className="pbs-video-mini-btn"
-                aria-label={isUnmuted ? 'Mute video' : 'Unmute video'}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onToggleAudio(item.id);
-                }}
-              >
-                {isUnmuted ? <Volume2 size={15} /> : <VolumeX size={15} />}
-                <span>{isUnmuted ? 'Sound On' : 'Tap for Sound'}</span>
-              </button>
-              <button
-                type="button"
-                className="pbs-video-mini-icon"
-                aria-label={`Expand ${item.studentName} video`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenModal(item);
-                }}
-              >
-                <Maximize2 size={14} />
-              </button>
-            </div>
+            <button
+              type="button"
+              className="pbs-video-corner-sound"
+              aria-label={isUnmuted ? 'Mute video' : 'Unmute video'}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleAudio(item.id);
+              }}
+            >
+              {isUnmuted ? <Volume2 size={15} /> : <VolumeX size={15} />}
+            </button>
           </>
         ) : canEmbedPreview ? (
           <>
             <iframe
               className="pbs-portrait-embed-preview"
               src={item.previewEmbedUrl}
-              title={`${item.studentName} preview`}
+              title={`${item.studentName} video preview`}
               allow="autoplay; encrypted-media; picture-in-picture"
               tabIndex={-1}
             />
-            {/* Full lock layer so visitors cannot click YouTube/Vimeo links — clicking plays inside our locked modal */}
             <button
               type="button"
               className="pbs-video-click-shield"
-              aria-label={`Watch ${item.studentName} story`}
+              aria-label={`Play ${item.studentName} video`}
               onClick={() => onOpenModal(item)}
-            >
-              <span className="pbs-video-play-circle pbs-video-play-circle--sm">
-                <Play size={20} fill="currentColor" style={{ marginLeft: 2 }} />
-              </span>
-            </button>
-            <div className="pbs-portrait-top-overlay">
-              <StarRow rating={item.rating} />
-            </div>
+            />
           </>
         ) : (
           <button
@@ -258,13 +225,9 @@ function PortraitVideoCard({
               />
             )}
             <span className="pbs-portrait-poster-scrim" aria-hidden="true" />
-            <div className="pbs-portrait-top-overlay">
-              <StarRow rating={item.rating} />
-            </div>
-            <div className="pbs-portrait-play-wrap">
-              <span className="pbs-video-play-circle"><Play size={24} fill="currentColor" style={{ marginLeft: 3 }} /></span>
-              <span className="pbs-portrait-play-label">Play Story</span>
-            </div>
+            <span className="pbs-video-play-circle pbs-video-play-circle--sm">
+              <Play size={22} fill="currentColor" style={{ marginLeft: 2 }} />
+            </span>
           </button>
         )}
       </div>
@@ -273,6 +236,7 @@ function PortraitVideoCard({
       <div className="pbs-portrait-body">
         <div className="pbs-video-meta-top">
           <strong style={{ fontSize: 14, color: '#0A1D30' }}>{item.studentName}</strong>
+          <StarRow rating={item.rating} />
         </div>
         <p style={{ margin: 0, fontSize: 11.5, color: '#476177', lineHeight: 1.35 }}>
           {item.qualification ? `${item.qualification} · ` : ''}{item.courseTitle}
@@ -297,17 +261,24 @@ function PortraitVideoCard({
 }
 
 /* ============================================================================
-   LOCKED MODAL VIDEO PLAYER (CUSTOM CONTROLS, NO DOWNLOAD, NO EXTERNAL LINKS)
+   FRAMELESS VIDEO-ONLY LIGHTBOX (JUST THE VIDEO — ZERO DIALOG TEXT, ZERO POP-OUT)
    ============================================================================ */
-function LockedVideoPlayer({ item }: { item: ShowcaseFeedbackItem }) {
+function VideoOnlyLightbox({ item, onClose }: { item: ShowcaseFeedbackItem; onClose: () => void }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [streamFailed, setStreamFailed] = useState(false);
   const [playing, setPlaying] = useState(true);
   const [muted, setMuted] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
+  const [progress, setProgress] = useState(0);
 
   const useNative = item.videoMode === 'stream' && Boolean(item.streamUrl) && !streamFailed;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
   function togglePlay() {
     const el = videoRef.current;
@@ -327,93 +298,95 @@ function LockedVideoPlayer({ item }: { item: ShowcaseFeedbackItem }) {
     setMuted(el.muted);
   }
 
-  function seekTo(next: number) {
-    const el = videoRef.current;
-    if (!el || !Number.isFinite(next)) return;
-    el.currentTime = next;
-    setCurrentTime(next);
-  }
-
-  if (useNative) {
-    return (
+  return (
+    <div
+      className="pbs-video-lightbox-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${item.studentName} video`}
+      onClick={onClose}
+      onContextMenu={(e) => e.preventDefault()}
+    >
       <div
-        className="pbs-portrait-modal-player"
+        className="pbs-video-lightbox-stage"
+        onClick={(e) => e.stopPropagation()}
         onContextMenu={(e) => e.preventDefault()}
       >
-        <video
-          ref={videoRef}
-          src={item.streamUrl}
-          poster={item.posterUrl || item.photo || undefined}
-          autoPlay
-          playsInline
-          controlsList="nodownload noplaybackrate noremoteplayback"
-          disablePictureInPicture
-          draggable={false}
-          onContextMenu={(e) => e.preventDefault()}
-          onClick={togglePlay}
-          onPlay={() => setPlaying(true)}
-          onPause={() => setPlaying(false)}
-          onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-          onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
-          onError={() => setStreamFailed(true)}
-        />
-        <div className="pbs-locked-controls" onContextMenu={(e) => e.preventDefault()}>
-          <button
-            type="button"
-            className="pbs-locked-ctrl-btn"
-            aria-label={playing ? 'Pause video' : 'Play video'}
-            onClick={togglePlay}
-          >
-            {playing ? <Pause size={16} /> : <Play size={16} fill="currentColor" />}
-          </button>
-          <input
-            type="range"
-            className="pbs-locked-seek"
-            min={0}
-            max={duration > 0 ? duration : 100}
-            step={0.1}
-            value={Math.min(currentTime, duration > 0 ? duration : 100)}
-            aria-label="Seek video"
-            onChange={(e) => seekTo(Number(e.target.value))}
-          />
-          <span className="pbs-locked-time">{formatClock(currentTime)}</span>
-          <button
-            type="button"
-            className="pbs-locked-ctrl-btn"
-            aria-label={muted ? 'Unmute' : 'Mute'}
-            onClick={toggleMute}
-          >
-            {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
-          </button>
+        <button
+          type="button"
+          className="pbs-video-lightbox-close"
+          aria-label="Close video"
+          onClick={onClose}
+        >
+          <X size={20} />
+        </button>
+
+        <div className="pbs-video-lightbox-frame">
+          {useNative ? (
+            <>
+              <video
+                ref={videoRef}
+                src={item.streamUrl}
+                poster={item.posterUrl || item.photo || undefined}
+                autoPlay
+                loop
+                playsInline
+                controlsList="nodownload noplaybackrate noremoteplayback"
+                disablePictureInPicture
+                draggable={false}
+                onContextMenu={(e) => e.preventDefault()}
+                onClick={togglePlay}
+                onPlay={() => setPlaying(true)}
+                onPause={() => setPlaying(false)}
+                onTimeUpdate={(e) => {
+                  const d = e.currentTarget.duration || 0;
+                  setProgress(d > 0 ? (e.currentTarget.currentTime / d) * 100 : 0);
+                }}
+                onError={() => setStreamFailed(true)}
+              />
+              {!playing && (
+                <button
+                  type="button"
+                  className="pbs-video-center-resume"
+                  aria-label="Play video"
+                  onClick={togglePlay}
+                >
+                  <Play size={28} fill="currentColor" style={{ marginLeft: 3 }} />
+                </button>
+              )}
+              <button
+                type="button"
+                className="pbs-video-corner-sound"
+                aria-label={muted ? 'Unmute video' : 'Mute video'}
+                onClick={toggleMute}
+              >
+                {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+              </button>
+              <div className="pbs-video-thin-progress" aria-hidden="true">
+                <span style={{ width: `${Math.min(100, Math.max(0, progress))}%` }} />
+              </div>
+            </>
+          ) : item.playEmbedUrl ? (
+            <>
+              <iframe
+                src={item.playEmbedUrl}
+                title={`${item.studentName} video`}
+                allow="autoplay; encrypted-media; picture-in-picture"
+                sandbox="allow-scripts allow-same-origin allow-presentation"
+              />
+              {/* Solid top-right cap hides & locks the Google Drive pop-out button so visitors can only play */}
+              <span className="pbs-embed-mask-popout" aria-hidden="true" />
+              {item.embedProvider === 'youtube' && <span className="pbs-embed-lock-yt-logo" aria-hidden="true" />}
+            </>
+          ) : (
+            <div className="pbs-portrait-modal-unavailable">
+              <p style={{ color: '#e6eff7', fontSize: 13, textAlign: 'center', padding: 18 }}>
+                Video is loading…
+              </p>
+            </div>
+          )}
         </div>
       </div>
-    );
-  }
-
-  if (item.playEmbedUrl) {
-    return (
-      <div
-        className="pbs-portrait-modal-player"
-        onContextMenu={(e) => e.preventDefault()}
-      >
-        <iframe
-          src={item.playEmbedUrl}
-          title={`${item.studentName} student story`}
-          allow="autoplay; encrypted-media; picture-in-picture"
-          sandbox="allow-scripts allow-same-origin allow-presentation"
-        />
-        {/* Transparent corner/bar shields lock pop-out buttons (Drive top-right pop-out, YouTube title & logo) so users can only play */}
-        <span className="pbs-embed-lock-top" aria-hidden="true" />
-        {item.embedProvider === 'youtube' && <span className="pbs-embed-lock-yt-logo" aria-hidden="true" />}
-      </div>
-    );
-  }
-
-  return (
-    <div className="pbs-portrait-modal-player pbs-portrait-modal-unavailable">
-      <p style={{ color: '#e6eff7', fontSize: 13, textAlign: 'center', padding: 18 }}>
-        Video preview is currently processing. Please check back shortly.
-      </p>
     </div>
   );
 }
@@ -421,7 +394,7 @@ function LockedVideoPlayer({ item }: { item: ShowcaseFeedbackItem }) {
 /* ============================================================================
    1. EXPLORE COURSES SHOWCASE (PBS WEBSITE THEME):
       - OFFICIAL LIVE PREVIEW CERTIFICATE (synced with Certificate Signatures & Details, or custom uploaded PDF/Image)
-      - AUTO-PLAYING LOCKED VIDEO STORIES (no ratio tag, no external links)
+      - AUTO-PLAYING LOCKED VIDEO STORIES (just clean video, no ratio badge, no external links)
       - DEDUPLICATED TEXT REVIEWS
    ============================================================================ */
 export function ExploreFeedbackAndCertificate() {
@@ -503,7 +476,7 @@ export function ExploreFeedbackAndCertificate() {
             <div>
               <p className="pbs-editorial-kicker">Our Student Video Stories</p>
               <h3>Hear Directly From Placed PBS Learners</h3>
-              <p>Tap any video to listen or watch full story directly here.</p>
+              <p>Tap any video to watch with sound directly here.</p>
             </div>
             <div className="pbs-showcase-video-actions">
               {videos.length > 1 && (
@@ -608,44 +581,8 @@ export function ExploreFeedbackAndCertificate() {
         </section>
       )}
 
-      {/* Focused Locked Video Player Dialog (Zero External Links) */}
-      {activeVideo && (
-        <PortalDialog
-          title={`${activeVideo.studentName} — Student Story`}
-          className="pbs-dialog-wide"
-          onClose={() => setActiveVideo(null)}
-        >
-          <div className="pbs-portrait-modal-layout">
-            <LockedVideoPlayer item={activeVideo} />
-            <div className="pbs-live-stack">
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <h3 style={{ margin: 0, fontSize: 21, color: '#0A1D30' }}>{activeVideo.studentName}</h3>
-                  <StarRow rating={activeVideo.rating} />
-                </div>
-                <p className="pbs-muted" style={{ margin: '4px 0 0' }}>
-                  {activeVideo.qualification ? `${activeVideo.qualification} · ` : ''}{activeVideo.courseTitle}
-                  {activeVideo.completedAt ? ` · Completed ${activeVideo.completedAt}` : ''}
-                </p>
-              </div>
-              {activeVideo.placed && (activeVideo.company || activeVideo.roleTitle) && (
-                <span className="pbs-placement-tag">
-                  <Briefcase size={13} />
-                  Placed{activeVideo.company ? ` at ${activeVideo.company}` : ''}{activeVideo.roleTitle ? ` (${activeVideo.roleTitle})` : ''}{activeVideo.placedAt ? ` · ${activeVideo.placedAt}` : ''}
-                </span>
-              )}
-              {activeVideo.textFeedback && (
-                <div className="pbs-inset">
-                  <p className="pbs-review-quote" style={{ fontSize: 14 }}>“{activeVideo.textFeedback}”</p>
-                </div>
-              )}
-              <div className="pbs-actions">
-                <Button quiet onClick={() => setActiveVideo(null)}>Close</Button>
-              </div>
-            </div>
-          </div>
-        </PortalDialog>
-      )}
+      {/* Pure Video-Only Lightbox */}
+      {activeVideo && <VideoOnlyLightbox item={activeVideo} onClose={() => setActiveVideo(null)} />}
     </div>
   );
 }
