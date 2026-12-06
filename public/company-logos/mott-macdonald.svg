@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 72" role="img" aria-label="Mott MacDonald">
+  <g transform="translate(16,14)">
+    <path d="M2,34 V8 L11,22 L20,8 V34" fill="none" stroke="#002B5C" stroke-width="3.6" stroke-linejoin="round"/>
+    <path d="M16,38 V12 L25,26 L34,12 V38" fill="none" stroke="#176BB7" stroke-width="3.6" stroke-linejoin="round"/>
+    <text x="48" y="21" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="800" letter-spacing="1.6" fill="#002B5C">MOTT</text>
+    <text x="48" y="36" font-family="Arial, Helvetica, sans-serif" font-size="13.5" font-weight="800" letter-spacing="1" fill="#002B5C">MACDONALD</text>
+  </g>
+</svg>

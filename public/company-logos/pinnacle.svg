@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 72" role="img" aria-label="Pinnacle Infotech">
+  <g transform="translate(14,14)">
+    <rect x="0" y="2" width="40" height="40" rx="10" fill="#1C366A"/>
+    <path d="M11,10 H16 V34 H11 Z" fill="#FFFFFF"/>
+    <path d="M19,10 H24.5 C31.2,10 34,14.8 34,22 C34,29.2 31.2,34 24.5,34 H19 V28.8 H23.8 C27.2,28.8 28.6,26.2 28.6,22 C28.6,17.8 27.2,15.2 23.8,15.2 H19 Z" fill="#1797C5"/>
+    <circle cx="13.5" cy="12.5" r="2.2" fill="#FFA124"/>
+    <text x="50" y="26" font-family="Arial, Helvetica, sans-serif" font-size="25" font-weight="800" letter-spacing="-0.2" fill="#1C366A">Pinnacle</text>
+    <text x="51" y="39" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="700" letter-spacing="2.4" fill="#1797C5">INFOTECH</text>
+  </g>
+</svg>

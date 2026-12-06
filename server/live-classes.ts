@@ -8,7 +8,10 @@ import { badRequest, conflict, field, integer, limitAttempts, notFound, RequestE
 import type { AttendancePreview, AttendanceRow, AttendanceStatus, LiveClass, StudentLiveData } from '../src/live/live-session-types.js';
 import { batchAccess } from './learning-access.js';
 
-const columns = `l.id, l.course_id AS courseId, c.title AS courseTitle, l.title, l.description,
+const columns = `l.id, l.course_id AS courseId, c.title AS courseTitle, l.title,
+  CASE WHEN COALESCE((SELECT t.topic FROM live_session_topics t WHERE t.class_id = l.id), '') <> ''
+    THEN TRIM(l.description || CASE WHEN l.description <> '' THEN CHAR(10) || CHAR(10) ELSE '' END || 'Discussion topic: ' || (SELECT t.topic FROM live_session_topics t WHERE t.class_id = l.id) || CASE WHEN COALESCE((SELECT t.notes FROM live_session_topics t WHERE t.class_id = l.id), '') <> '' THEN CHAR(10) || (SELECT t.notes FROM live_session_topics t WHERE t.class_id = l.id) ELSE '' END)
+    ELSE l.description END AS description,
   l.starts_at AS startsAt, l.ends_at AS endsAt, l.join_before AS joinBefore, l.points, l.minimum_minutes AS minimumMinutes,
   l.status, l.published, l.access_confirmed AS accessConfirmed, l.revision`;
 function describe(row: any, time = Date.now()): LiveClass {

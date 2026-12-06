@@ -2,11 +2,12 @@ import {mountMailHistory,releaseExpiredMailLocks} from './mail-history.js';
 import {mountMailDeliverability} from './mail-deliverability.js';
 import { randomBytes } from 'node:crypto';
 import type { Express } from 'express';
-import { requireAccount } from './auth.js';
+import { requireAccount, requireStaff } from './auth.js';
 import { type Database, type WritableDatabase, makeId, now, transaction } from './database.js';
 import { audit, saveSetting, setting } from './academy-data.js';
 import { publicBranding } from './branding.js';
 import { brandedEmail, escapeHtml } from './email-layout.js';
+import { fetchJobSourcePreview } from './job-mail.js';
 import {portalOrigin} from './microsoft.js';
 import {checkPortalMail,sendPortalMail,type MailTransport,type SmtpFactory} from './mail-transport.js';
 import {connectedMailSender,connectedMailSenders,manualMailSender} from './mail-senders.js';
@@ -14,6 +15,7 @@ export {manualMailSender} from './mail-senders.js';
 import { badRequest, conflict, emailAddress, field, limitAttempts, notFound, RequestError, route } from './http.js';
 import { defaultMailTemplates, fillMailTemplate } from '../src/live/mail-templates.js';
 import type { MailAutomation, MailTemplate, MailTemplateId } from '../src/live/engagement-types.js';
+import { recordActivity, requestLocation } from './activity.js';
 
 export async function mailTemplates(db: Database): Promise<MailTemplate[]> {
   const saved = JSON.parse(await setting(db, 'mail_templates') || '[]') as MailTemplate[];
@@ -118,9 +120,16 @@ const campaignSql = `SELECT c.id,c.title,c.template_id AS templateId,c.subject,c
 export function mountMail(app: Express, db: WritableDatabase, hosted: boolean, smtpFactory?:SmtpFactory) {
   mountMailHistory(app,db);mountMailDeliverability(app,db);
   app.post('/api/admin/mail/check-connection',route(async(req,res)=>{const admin=await requireAccount(db,req,'admin'),id=await manualMailSender(db,admin.id);if(!id)throw conflict('Connect or select the institution mailing account in OneDrive & email.');res.json(await checkPortalMail(db,id,smtpFactory));}));
+  const fetchJobHandler = route(async (req, res) => {
+    await requireStaff(db, req, ['admin', 'coordinator']);
+    const url = field(req.body?.url, 'LinkedIn post or job link', 600);
+    res.json(await fetchJobSourcePreview(url));
+  });
+  app.post('/api/admin/mail/fetch-linkedin', limitAttempts(20, hosted ? db : undefined), fetchJobHandler);
+  app.post('/api/admin/mail/fetch-job', limitAttempts(20, hosted ? db : undefined), fetchJobHandler);
   app.get('/api/admin/mail', route(async (req, res) => {
-    const admin=await requireAccount(db, req, 'admin');await releaseExpiredMailLocks(db);
-    res.json({ effectiveSenderId:await manualMailSender(db,admin.id),templates: await mailTemplates(db), automation: await mailAutomation(db), scheduledProcessing: Boolean(process.env.CRON_SECRET),
+    const staff=await requireStaff(db, req, ['admin', 'coordinator']);await releaseExpiredMailLocks(db);
+    res.json({ effectiveSenderId:await manualMailSender(db,staff.id),templates: await mailTemplates(db), automation: await mailAutomation(db), scheduledProcessing: Boolean(process.env.CRON_SECRET),
       senders: await connectedMailSenders(db),
       campaigns: (await db.prepare(`${campaignSql} ORDER BY c.created_at DESC LIMIT 100`).all()).map(c=>({...c,status:c.status==='queued'&&!Number(c.pending)?Number(c.uncertain)||Number(c.failed)?'attention':'completed':c.status})),
       deliveries: await db.prepare(`SELECT * FROM (
@@ -132,7 +141,7 @@ export function mountMail(app: Express, db: WritableDatabase, hosted: boolean, s
   app.put('/api/admin/mail/templates/:id', route(async (req, res) => {
     const admin = await requireAccount(db, req, 'admin'), id = req.params.id as MailTemplateId;
     if (!defaultMailTemplates.some(t => t.id === id)) throw notFound('This email template is unavailable.');
-    const templates = await mailTemplates(db), next = templates.map(t => t.id === id ? { ...t, subject: field(req.body?.subject, 'subject', 160), body: field(req.body?.body, 'message', 6000) } : t);
+    const templates = await mailTemplates(db), next = templates.map(t => t.id === id ? { ...t, subject: field(req.body?.subject, 'subject', 160), body: field(req.body?.body, 'message', 16000) } : t);
     await transaction(db, async tx => { await saveSetting(tx,'mail_templates',JSON.stringify(next)); await audit(tx,admin.id,'Email template updated',id,''); }); res.json(next);
   }));
   app.put('/api/admin/mail/automation', route(async (req, res) => {
@@ -143,18 +152,25 @@ export function mountMail(app: Express, db: WritableDatabase, hosted: boolean, s
     await transaction(db, async tx => { await saveSetting(tx,'mail_automation',JSON.stringify(next)); await audit(tx,admin.id,'Email automation settings saved','',next.enabled ? 'Enabled' : 'Paused'); }); res.json(next);
   }));
   app.post('/api/admin/mail/preview', route(async (req, res) => {
-    await requireAccount(db, req, 'admin');
-    const variables = await templateVariables(db, portalOrigin(req), '', { name: 'Recipient name', message: field(req.body?.message || 'Your academy update appears here.', 'message', 3000) });
-    const subject = fillMailTemplate(field(req.body?.subject, 'subject', 160), variables), body = fillMailTemplate(field(req.body?.body, 'body', 6000), variables);
-    res.json({ html: brandedEmail(await publicBranding(db), subject, body, req.body?.marketing ? `${portalOrigin(req)}/explore` : '') });
+    await requireStaff(db, req, ['admin', 'coordinator']);
+    const origin = portalOrigin(req);
+    const rawMsg = field(req.body?.message || 'Your academy update appears here.', 'message', 12000);
+    const variables = await templateVariables(db, origin, '', { name: 'Recipient name', message: rawMsg });
+    const expandedMsg = fillMailTemplate(rawMsg, variables);
+    const finalVars = { ...variables, message: expandedMsg };
+    const subject = fillMailTemplate(field(req.body?.subject, 'subject', 160), finalVars), body = fillMailTemplate(field(req.body?.body, 'body', 16000), finalVars);
+    res.json({ html: brandedEmail(await publicBranding(db), subject, body, req.body?.marketing ? `${origin}/explore` : '') });
   }));
   app.post('/api/admin/mail/campaigns', limitAttempts(10, hosted ? db : undefined), route(async (req, res) => {
-    const admin = await requireAccount(db, req, 'admin');
+    const staff = await requireStaff(db, req, ['admin', 'coordinator']);
     const template = defaultMailTemplates.find(t => t.id === req.body?.templateId); if (!template) throw badRequest('Choose a message template.');
+    if (staff.staffRole === 'coordinator' && template.id === 'payment_reminder') {
+      throw badRequest('Use the Coordinator Fee Reminders tab to send fee reminder emails.');
+    }
     const mode = field(req.body?.recipientMode, 'recipient group', 20); if (!['students','selected','external','leads','alumni'].includes(mode)) throw badRequest('Choose a recipient group.');
     if ((template.marketing || mode === 'external') && req.body?.consentConfirmed !== true) throw badRequest('Confirm that these recipients agreed to receive academy offers and updates.');
     if (['external','leads'].includes(mode) && !template.marketing) throw badRequest('Use an offer, update or custom template for external contacts.');
-    const title = field(req.body?.title,'campaign name',120), subject=field(req.body?.subject,'subject',160), body=field(req.body?.body,'message',6000), message=field(req.body?.message,'update details',3000,false);
+    const title = field(req.body?.title,'campaign name',120), subject=field(req.body?.subject,'subject',160), body=field(req.body?.body,'message',16000), message=field(req.body?.message,'update details',12000,false);
     const recipients: { email:string; name:string; accountId:string; courseId?:string }[] = [];
     if (mode === 'external') {
       const lines = field(req.body?.externalRecipients,'recipients',15000).split(/[\n;]+/).filter(Boolean); if(lines.length>500) throw badRequest('Use up to 500 recipients per campaign.');
@@ -178,47 +194,61 @@ export function mountMail(app: Express, db: WritableDatabase, hosted: boolean, s
     const unique = [...new Map(recipients.map(r=>[r.email.toLowerCase(),r])).values()]; if(!unique.length) throw badRequest('Choose at least one recipient.');
     const id=makeId(),revision=makeId();
     await transaction(db,async tx=>{
-      await tx.prepare('INSERT INTO mail_campaigns (id,title,template_id,subject,body,message,admin_id,marketing,revision,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)').run(id,title,template.id,subject,body,message,admin.id,Number(template.marketing),revision,now());
+      await tx.prepare('INSERT INTO mail_campaigns (id,title,template_id,subject,body,message,admin_id,marketing,revision,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)').run(id,title,template.id,subject,body,message,staff.id,Number(template.marketing),revision,now());
       for(const r of unique) { if(r.accountId&&!await tx.prepare("SELECT 1 FROM accounts WHERE id=? AND role='student'").get(r.accountId))throw conflict('A selected student was removed. Review the audience again.'); await ensureContact(tx,r.email,r.name,mode==='leads'?false:template.marketing); await tx.prepare('INSERT INTO mail_campaign_recipients VALUES (?,?,?,?)').run(id,r.email,r.name,r.accountId); if(r.courseId)await tx.prepare('INSERT INTO campaign_lead_links VALUES (?,?,?)').run(id,r.email,r.courseId); }
-      await audit(tx,admin.id,'Email campaign drafted',id,`${unique.length} recipients`);
-    }); res.status(201).json({id,revision,total:unique.length});
+      await audit(tx,staff.id,'Email campaign drafted',id,`${unique.length} recipients`);
+    });
+    await recordActivity(db, {
+      actorId: staff.id, actorName: staff.name, actorRole: staff.staffRole,
+      eventType: 'campaign_sent', targetId: id,
+      detail: `Drafted email campaign "${title}" (${unique.length} recipients)`, location: requestLocation(req),
+    });
+    res.status(201).json({id,revision,total:unique.length});
   }));
   app.post('/api/admin/mail/campaigns/:id/send',limitAttempts(20,hosted?db:undefined),route(async(req,res)=>{
-    const admin=await requireAccount(db,req,'admin');
-    const sendingAccount=await manualMailSender(db,admin.id);if(!sendingAccount)throw conflict('Connect or select the PBS mailing account in OneDrive & email before sending.');
+    const staff=await requireStaff(db,req,['admin','coordinator']);
+    const sendingAccount=await manualMailSender(db,staff.id);if(!sendingAccount)throw conflict('Connect or select the PBS mailing account in OneDrive & email before sending.');
     const campaign=await db.prepare('SELECT * FROM mail_campaigns WHERE id=?').get(req.params.id); if(!campaign) throw notFound('This campaign is unavailable.');
     if(campaign.revision!==req.body?.revision) throw conflict('Refresh the campaign before sending.');
     const recipients=await db.prepare('SELECT * FROM mail_campaign_recipients WHERE campaign_id=?').all(req.params.id);
     const prepared=[];
+    const origin=portalOrigin(req);
     for(const r of recipients) {
       const interest=await db.prepare('SELECT c.title FROM campaign_lead_links l JOIN courses c ON c.id=l.course_id WHERE l.campaign_id=? AND l.email=?').get(campaign.id,r.email);
-      const vars=await templateVariables(db,portalOrigin(req),String(r.account_id),{name:String(r.name),email:String(r.email),message:String(campaign.message),...(interest?{course:String(interest.title)}:{})});
+      const baseVars=await templateVariables(db,origin,String(r.account_id),{name:String(r.name),email:String(r.email),message:String(campaign.message),...(interest?{course:String(interest.title)}:{})});
+      const expandedMsg=fillMailTemplate(String(campaign.message),baseVars);
+      const vars={...baseVars,message:expandedMsg};
       prepared.push({r,subject:fillMailTemplate(String(campaign.subject),vars),body:fillMailTemplate(String(campaign.body),vars)});
     }
     await transaction(db,async tx=>{
       const current=await tx.prepare('SELECT status FROM mail_campaigns WHERE id=?').get(req.params.id);if(!current)throw notFound('This campaign was removed.');if(current.status==='cancelled')throw conflict('This campaign is cancelled.');
-      for(const {r,subject,body} of prepared){if(!await tx.prepare('SELECT 1 FROM mail_campaign_recipients WHERE campaign_id=? AND email=?').get(campaign.id,r.email))continue;await tx.prepare('INSERT OR IGNORE INTO mail_outbox (id,event_key,campaign_id,admin_id,account_id,email,name,subject,body,marketing,origin,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(makeId(),`campaign:${campaign.id}:${r.email}`,campaign.id,sendingAccount,r.account_id,r.email,r.name,subject,body,campaign.marketing,portalOrigin(req),now());}
+      for(const {r,subject,body} of prepared){if(!await tx.prepare('SELECT 1 FROM mail_campaign_recipients WHERE campaign_id=? AND email=?').get(campaign.id,r.email))continue;await tx.prepare('INSERT OR IGNORE INTO mail_outbox (id,event_key,campaign_id,admin_id,account_id,email,name,subject,body,marketing,origin,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(makeId(),`campaign:${campaign.id}:${r.email}`,campaign.id,sendingAccount,r.account_id,r.email,r.name,subject,body,campaign.marketing,origin,now());}
       await tx.prepare("UPDATE mail_campaigns SET status='queued' WHERE id=?").run(req.params.id);
-      await audit(tx,admin.id,'Email campaign queued',req.params.id,`${recipients.length} recipient snapshots`);
+      await audit(tx,staff.id,'Email campaign queued',req.params.id,`${recipients.length} recipient snapshots`);
+    });
+    await recordActivity(db, {
+      actorId: staff.id, actorName: staff.name, actorRole: staff.staffRole,
+      eventType: 'campaign_sent', targetId: req.params.id,
+      detail: `Sent campaign "${campaign.title}" to ${recipients.length} recipients`, location: requestLocation(req),
     });
     res.json(await processMailQueue(db,sendingAccount));
   }));
-  app.post('/api/admin/mail/process',limitAttempts(30,hosted?db:undefined),route(async(req,res)=>{const admin=await requireAccount(db,req,'admin'),sendingAccount=await manualMailSender(db,admin.id);if(!sendingAccount)throw conflict('Connect or select the PBS mailing account before processing queued emails.');res.json(await processMailQueue(db,sendingAccount));}));
+  app.post('/api/admin/mail/process',limitAttempts(30,hosted?db:undefined),route(async(req,res)=>{const staff=await requireStaff(db,req,['admin','coordinator']),sendingAccount=await manualMailSender(db,staff.id);if(!sendingAccount)throw conflict('Connect or select the PBS mailing account before processing queued emails.');res.json(await processMailQueue(db,sendingAccount));}));
   app.post('/api/admin/mail/campaigns/:id/cancel',route(async(req,res)=>{
-    const admin=await requireAccount(db,req,'admin');
+    const staff=await requireStaff(db,req,['admin','coordinator']);
     await transaction(db,async tx=>{
       const campaign=await tx.prepare('SELECT revision FROM mail_campaigns WHERE id=?').get(req.params.id);
       if(!campaign)throw notFound('This campaign is unavailable.');
       if(campaign.revision!==req.body?.revision)throw conflict('Refresh the campaign before cancelling.');
       await tx.prepare("UPDATE mail_campaigns SET status='cancelled',revision=? WHERE id=?").run(makeId(),req.params.id);
       await tx.prepare("UPDATE mail_outbox SET status='skipped',error='Campaign cancelled by admin.' WHERE campaign_id=? AND status='pending'").run(req.params.id);
-      await audit(tx,admin.id,'Email campaign cancelled',req.params.id,'Messages already sending or accepted are unchanged.');
+      await audit(tx,staff.id,'Email campaign cancelled',req.params.id,'Messages already sending or accepted are unchanged.');
     });res.json({cancelled:true});
   }));
   app.post('/api/admin/mail/deliveries/:id/retry',route(async(req,res)=>{
-    const admin=await requireAccount(db,req,'admin');const row=await db.prepare('SELECT status,admin_id FROM mail_outbox WHERE id=?').get(req.params.id);
+    const staff=await requireStaff(db,req,['admin','coordinator']);const row=await db.prepare('SELECT status,admin_id FROM mail_outbox WHERE id=?').get(req.params.id);
     if(!row) throw notFound('This delivery is unavailable.'); if(row.status!=='failed') throw conflict('Only confirmed failures can be retried. Check with the mailbox provider or recipient for uncertain delivery.');
-    const sendingAccount=await manualMailSender(db,admin.id);if(!sendingAccount)throw conflict('Reconnect or select a mailing account before retrying.');
+    const sendingAccount=await manualMailSender(db,staff.id);if(!sendingAccount)throw conflict('Reconnect or select a mailing account before retrying.');
     await db.prepare("UPDATE mail_outbox SET status='pending',error='',admin_id=? WHERE id=? AND status='failed'").run(sendingAccount,req.params.id);res.json({queued:true});
   }));
 }

@@ -2,11 +2,13 @@ import type { PriceQuote } from './experience-types';
 import type { StudentLiveData } from './live-session-types';
 import type { LearnerCommunity, PublicFeedback } from './admissions-types';
 export type Role = 'admin' | 'student';
+export type StaffRole = 'admin' | 'instructor' | 'coordinator';
 export type EnrollmentStatus = 'pending' | 'approved' | 'rejected';
 
 export interface Account {
   id: string;
   role: Role;
+  staffRole?: StaffRole;
   name: string;
   email: string;
   phone: string;
@@ -28,6 +30,7 @@ export interface CourseSummary {
   published: boolean;
   paused?: boolean;
   pauseReason?: string;
+  coverImage?: string;
   price?: PriceQuote;
   approvedEnrollments?: number;
 }
@@ -40,6 +43,7 @@ export interface Lesson {
   mediaKey?: string;
   locked?: boolean;
   lockReason?: string;
+  releaseAt?: string;
   playback: { kind: 'video' | 'embed' | 'link'; url: string; source?: string; provider?: 'microsoft' };
 }
 

@@ -7,7 +7,7 @@ import type { AdminWorkspaceData, Enrollment } from './types';
 import type { AdminAcademyData, EnrollmentDetail } from './academy-types';
 import { Button, dateLabel, dateTimeLabel, DialogForm, Empty, Field, FormError, Input, money, Panel, PasswordInput, Status, value } from './ui';
 
-type EnrollmentAction = (kind: 'review' | 'payment' | 'reject-payment', enrollment: Enrollment) => void;
+type EnrollmentAction = (kind: 'review' | 'payment' | 'reject-payment' | 'edit-fee', enrollment: Enrollment) => void;
 const balance = (item: Enrollment) => Math.max(0, item.total - item.paid);
 
 export function AdminOverview({ data, academy, navigate, onEnroll }: {
@@ -110,6 +110,7 @@ export function PaymentLedger({ data, academy, open, onSaved }: {
             {item.status === 'pending' && <Button onClick={() => open('review', item)}>Review application</Button>}
             {item.status === 'approved' && balance(item) > 0 && <><Button onClick={() => open('payment', item)}>{item.requestedPayment ? 'Verify payment' : 'Record payment'}</Button><Button quiet onClick={() => setDialog({ kind: 'reminder', enrollment: item })}><Bell size={16} /> Send reminder</Button></>}
             {item.requestedPayment > 0 && item.status === 'approved' && <Button quiet onClick={() => open('reject-payment', item)}>Decline reference</Button>}
+            {item.status !== 'rejected' && <Button quiet onClick={() => open('edit-fee', item)}>Edit agreed fee</Button>}
             <Button quiet onClick={() => setDialog({ kind: 'followup', enrollment: item })}><CalendarDays size={16} /> Due date & notes</Button>
             {item.status === 'approved' && <GrantAccessButton enrollment={item} onSaved={onSaved} />}
           </div>

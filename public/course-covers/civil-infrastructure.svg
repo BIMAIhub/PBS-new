@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" role="img" aria-label="Civil 3D and Infrastructure">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#071525"/>
+      <stop offset="55%" stop-color="#0F2D4A"/>
+      <stop offset="100%" stop-color="#174978"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#F4F7FA" stroke-opacity="0.05" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="960" height="600" fill="url(#bg)"/>
+  <rect width="960" height="600" fill="url(#grid)"/>
+  <!-- Topographic terrain contour lines -->
+  <g fill="none" stroke="#3B9DF0" stroke-opacity="0.38" stroke-width="2">
+    <path d="M60,460 Q240,360 440,420 T900,340"/>
+    <path d="M60,410 Q250,310 460,375 T900,295"/>
+    <path d="M60,360 Q260,260 480,330 T900,250" stroke="#D4A94D" stroke-opacity="0.42"/>
+    <path d="M60,310 Q270,210 500,285 T900,205"/>
+    <path d="M60,260 Q280,160 520,240 T900,160" stroke="#EFE7D5" stroke-opacity="0.3"/>
+  </g>
+  <!-- Bridge piers -->
+  <g fill="#0B2239" stroke="#D4A94D" stroke-width="2.5">
+    <rect x="275" y="340" width="24" height="145" rx="4"/>
+    <rect x="468" y="302" width="26" height="185" rx="4"/>
+    <rect x="662" y="255" width="24" height="165" rx="4"/>
+  </g>
+  <!-- Curved highway corridor deck -->
+  <path d="M90,415 C260,335 450,315 620,270 C725,242 800,210 885,165" fill="none" stroke="#EFE7D5" stroke-width="46" stroke-linecap="round"/>
+  <path d="M90,415 C260,335 450,315 620,270 C725,242 800,210 885,165" fill="none" stroke="#102F4F" stroke-width="34" stroke-linecap="round"/>
+  <path d="M90,415 C260,335 450,315 620,270 C725,242 800,210 885,165" fill="none" stroke="#D4A94D" stroke-width="4" stroke-dasharray="18 14" stroke-linecap="round"/>
+  <!-- Alignment station pins -->
+  <g fill="#D4A94D" stroke="#071525" stroke-width="2">
+    <circle cx="287" cy="340" r="8"/><circle cx="481" cy="302" r="8"/><circle cx="674" cy="255" r="8"/>
+  </g>
+  <g stroke="#D4A94D" stroke-opacity="0.45" stroke-width="2" fill="none">
+    <path d="M36 72 V36 H72"/><path d="M924 72 V36 H888"/>
+    <path d="M36 528 V564 H72"/><path d="M924 528 V564 H888"/>
+  </g>
+</svg>

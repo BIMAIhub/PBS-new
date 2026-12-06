@@ -1,3 +1,5 @@
+import { staffSchema } from './staff-schema.js';
+
 export const educationSchema = `
 CREATE TABLE IF NOT EXISTS smtp_mail_connections (admin_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,email TEXT NOT NULL,password_sealed TEXT NOT NULL,connected_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS mail_sender_preferences (admin_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,provider TEXT NOT NULL CHECK(provider IN ('microsoft','titan')),revision TEXT NOT NULL);
@@ -85,4 +87,14 @@ CREATE TABLE IF NOT EXISTS quiz_attempts (
   UNIQUE(account_id,request_key)
 );
 CREATE INDEX IF NOT EXISTS quiz_attempts_account ON quiz_attempts(account_id,quiz_id,started_at);
-`;
+CREATE TABLE IF NOT EXISTS lesson_releases (
+  lesson_id TEXT NOT NULL REFERENCES lessons(id) ON DELETE CASCADE, batch_id TEXT NOT NULL DEFAULT '',
+  mode TEXT NOT NULL DEFAULT 'open', release_at TEXT NOT NULL DEFAULT '', class_id TEXT NOT NULL DEFAULT '',
+  released INTEGER NOT NULL DEFAULT 0, revision TEXT NOT NULL, PRIMARY KEY(lesson_id,batch_id)
+);
+CREATE TABLE IF NOT EXISTS course_covers (
+  course_id TEXT PRIMARY KEY REFERENCES courses(id) ON DELETE CASCADE,
+  cover_image TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL
+);
+` + staffSchema;

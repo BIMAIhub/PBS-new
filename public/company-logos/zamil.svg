@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 72" role="img" aria-label="Zamil Steel">
+  <g transform="translate(12,14)">
+    <rect x="0" y="4" width="40" height="36" rx="6" fill="#0C72BA"/>
+    <path d="M9,12 H31 L14,32 H31" fill="none" stroke="#FFFFFF" stroke-width="4.4" stroke-linecap="square" stroke-linejoin="miter"/>
+    <rect x="9" y="10" width="22" height="2.4" fill="#7CC5F8"/>
+    <text x="49" y="26" font-family="Arial, Helvetica, sans-serif" font-size="23.5" font-weight="800" letter-spacing="-0.2" fill="#0C72BA">Zamil</text>
+    <text x="117" y="26" font-family="Arial, Helvetica, sans-serif" font-size="23.5" font-weight="600" letter-spacing="-0.2" fill="#1A3552">Steel</text>
+    <text x="50" y="39" font-family="Arial, Helvetica, sans-serif" font-size="9" font-weight="700" letter-spacing="1.9" fill="#466582">BUILDINGS INDIA</text>
+  </g>
+</svg>
