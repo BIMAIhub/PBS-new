@@ -1,4 +1,4 @@
-/* PBS Website Theme — Executive Certificate Stage, Portrait 9:16 Video Carousel & Reviews
+/* PBS Website Theme — Executive Certificate Stage, Auto-Playing Locked Video Carousel & Reviews
    Matches official PBS Website Colors: Deep Navy (#0A1D30), Royal Blue (#176BB7),
    Antique Gold (#D4A94D / #A97B1E) & Warm Ivory (#FFFDF8 / #EFE7D5) */
 
@@ -127,7 +127,7 @@
 }
 
 /* ============================================================================
-   PORTRAIT (9:16) 5-GRID VIDEO FEEDBACK SHOWCASE + CONTINUOUS SMOOTH SCROLL
+   AUTO-PLAYING LOCKED VIDEO FEEDBACK SHOWCASE + CONTINUOUS SMOOTH SCROLL
    ============================================================================ */
 .pbs-video-section {
   display: grid;
@@ -156,11 +156,15 @@
   color: #465d72;
 }
 
-.pbs-video-controls {
+/* Dedicated transparent header actions row (does NOT collide with classroom .pbs-video-controls) */
+.pbs-showcase-video-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 10px 14px;
+  background: transparent;
+  padding: 0;
+  border: 0;
 }
 
 .pbs-portrait-stage {
@@ -213,6 +217,8 @@
   border: 1.2px solid rgb(212 169 77 / 0.55);
   box-shadow: 0 10px 26px rgb(10 29 48 / 0.09);
   transition: transform 180ms ease, box-shadow 180ms ease;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .pbs-portrait-grid-5 .pbs-portrait-card {
@@ -233,14 +239,97 @@
   overflow: hidden;
 }
 
-.pbs-portrait-frame iframe,
-.pbs-portrait-frame video {
+.pbs-portrait-live-video,
+.pbs-portrait-embed-preview {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   border: 0;
   object-fit: cover;
+  background: #0a1d30;
+}
+
+.pbs-portrait-embed-preview {
+  pointer-events: none;
+}
+
+.pbs-video-click-shield {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border: 0;
+  padding: 0;
+  background: linear-gradient(180deg, rgb(10 29 48 / 0.24) 0%, transparent 28%, transparent 72%, rgb(10 29 48 / 0.65) 100%);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.pbs-portrait-top-overlay {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgb(10 29 48 / 0.68);
+  backdrop-filter: blur(4px);
+  pointer-events: none;
+}
+
+.pbs-portrait-bottom-controls {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pbs-video-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgb(212 169 77 / 0.72);
+  background: rgb(10 29 48 / 0.82);
+  color: #f4d892;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  transition: background-color 140ms ease, transform 140ms ease;
+}
+
+.pbs-video-mini-btn:hover {
+  background: #0a1d30;
+  transform: scale(1.03);
+}
+
+.pbs-video-mini-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid rgb(212 169 77 / 0.72);
+  background: rgb(10 29 48 / 0.82);
+  color: #ffffff;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+}
+
+.pbs-video-mini-icon:hover {
+  background: #d4a94d;
+  color: #0a1d30;
 }
 
 .pbs-portrait-poster {
@@ -264,47 +353,19 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  opacity: 0.44;
-  filter: saturate(1.06);
+  opacity: 0.78;
   transition: transform 240ms ease, opacity 240ms ease;
 }
 
 .pbs-portrait-card:hover .pbs-portrait-poster-bg {
   transform: scale(1.04);
-  opacity: 0.54;
+  opacity: 0.88;
 }
 
 .pbs-portrait-poster-scrim {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgb(10 29 48 / 0.24) 0%, rgb(10 29 48 / 0.36) 50%, rgb(10 29 48 / 0.86) 100%);
-}
-
-.pbs-portrait-badge-top {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  right: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  z-index: 2;
-}
-
-.pbs-portrait-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: rgb(10 29 48 / 0.82);
-  border: 1px solid rgb(212 169 77 / 0.7);
-  color: #f4d892;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  background: linear-gradient(180deg, rgb(10 29 48 / 0.18) 0%, rgb(10 29 48 / 0.25) 50%, rgb(10 29 48 / 0.78) 100%);
 }
 
 .pbs-portrait-play-wrap {
@@ -312,7 +373,7 @@
   z-index: 2;
   display: grid;
   justify-items: center;
-  gap: 10px;
+  gap: 8px;
   padding: 12px;
   text-align: center;
 }
@@ -321,8 +382,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 58px;
-  height: 58px;
+  width: 56px;
+  height: 56px;
   border-radius: 50%;
   background: linear-gradient(135deg, #f1d184 0%, #d4a94d 100%);
   color: #0a1d30;
@@ -330,7 +391,14 @@
   transition: transform 160ms ease;
 }
 
-.pbs-portrait-poster:hover .pbs-video-play-circle {
+.pbs-video-play-circle--sm {
+  width: 46px;
+  height: 46px;
+  opacity: 0.92;
+}
+
+.pbs-portrait-poster:hover .pbs-video-play-circle,
+.pbs-video-click-shield:hover .pbs-video-play-circle {
   transform: scale(1.08);
 }
 
@@ -341,7 +409,7 @@
   text-shadow: 0 2px 8px rgb(0 0 0 / 0.65);
 }
 
-/* Student feedback & info directly below portrait video box — Warm Website Ivory */
+/* Student feedback & info directly below video box — Warm Website Ivory */
 .pbs-portrait-body {
   display: grid;
   gap: 7px;
@@ -362,6 +430,11 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  color: #e6b84c;
+}
+
+.pbs-review-card .pbs-stars-inline,
+.pbs-admin-fb-card .pbs-stars-inline {
   color: #c4952b;
 }
 
@@ -380,11 +453,11 @@
   max-width: 100%;
 }
 
-/* Portrait Video Modal Player */
+/* Locked Modal Video Player */
 .pbs-portrait-modal-layout {
   display: grid;
-  grid-template-columns: minmax(250px, 310px) minmax(0, 1fr);
-  gap: 20px;
+  grid-template-columns: minmax(250px, 320px) minmax(0, 1fr);
+  gap: 22px;
   align-items: start;
 }
 
@@ -394,9 +467,16 @@
   aspect-ratio: 9 / 16;
   border-radius: 16px;
   overflow: hidden;
-  background: #0a1d30;
+  background: #060f19;
   border: 1.5px solid #d4a94d;
-  box-shadow: 0 12px 30px rgb(10 29 48 / 0.22);
+  box-shadow: 0 12px 30px rgb(10 29 48 / 0.24);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.pbs-portrait-modal-unavailable {
+  display: grid;
+  place-items: center;
 }
 
 .pbs-portrait-modal-player iframe,
@@ -408,6 +488,79 @@
   border: 0;
   object-fit: contain;
   background: #000000;
+}
+
+/* Custom Locked Playback Controls Bar (No Download / No External Link) */
+.pbs-locked-controls {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: linear-gradient(180deg, transparent 0%, rgb(10 29 48 / 0.88) 40%, rgb(10 29 48 / 0.96) 100%);
+  color: #ffffff;
+}
+
+.pbs-locked-ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid rgb(212 169 77 / 0.65);
+  background: rgb(255 255 255 / 0.12);
+  color: #f4d892;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.pbs-locked-ctrl-btn:hover {
+  background: #d4a94d;
+  color: #0a1d30;
+}
+
+.pbs-locked-seek {
+  flex: 1;
+  min-width: 0;
+  accent-color: #d4a94d;
+  cursor: pointer;
+}
+
+.pbs-locked-time {
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #e6eff8;
+  min-width: 32px;
+  text-align: right;
+}
+
+/* Transparent Corner Shields to Lock Iframe Pop-Out / External Links */
+.pbs-embed-lock-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 58px;
+  z-index: 6;
+  background: transparent;
+  cursor: default;
+}
+
+.pbs-embed-lock-yt-logo {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 115px;
+  height: 46px;
+  z-index: 6;
+  background: transparent;
+  cursor: default;
 }
 
 /* Text Testimonials Grid (Non-Video Students Only) — Website Warm Ivory & Gold */

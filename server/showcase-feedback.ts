@@ -27,6 +27,13 @@ export interface PastStudentFeedbackItem {
   videoUrl: string;
   hostedVideoUrl: string;
   playbackUrl: string;
+  hasVideo: boolean;
+  videoMode: 'stream' | 'embed' | 'none';
+  streamUrl: string;
+  posterUrl: string;
+  previewEmbedUrl: string;
+  playEmbedUrl: string;
+  embedProvider: 'gdrive' | 'youtube' | 'vimeo' | 'loom' | 'none';
   photo: string;
   consent: boolean;
   status: 'pending' | 'approved' | 'rejected';
@@ -45,6 +52,136 @@ const MAX_SAMPLE_CERT_CHARS = 2_400_000;
 const THANKS_COOLDOWN_MS = 12 * 60 * 60 * 1000;
 const SAMPLE_CERT_SETTING_KEY = 'showcase_sample_certificate_image';
 const SAMPLE_CERT_REV_KEY = 'showcase_sample_certificate_rev';
+const STREAM_CHUNK_BYTES = 2 * 1024 * 1024; // 2 MB chunk keeps every Range response well under Vercel's 4.5 MB limit
+const PROXY_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+interface ClassifiedVideo {
+  mode: 'stream' | 'embed' | 'none';
+  provider: 'gdrive' | 'youtube' | 'vimeo' | 'loom' | 'direct' | 'none';
+  streamSource: string;
+  posterSources: string[];
+  previewEmbedUrl: string;
+  playEmbedUrl: string;
+}
+
+function classifyVideoSource(rawUrl: string): ClassifiedVideo {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return { mode: 'none', provider: 'none', streamSource: '', posterSources: [], previewEmbedUrl: '', playEmbedUrl: '' };
+  }
+  try {
+    const u = new URL(trimmed);
+    const host = u.hostname.toLowerCase().replace(/^www\./, '');
+
+    if (host === 'drive.google.com' || host === 'drive.usercontent.google.com') {
+      const match = u.pathname.match(/\/file\/d\/([^/]+)/);
+      const id = (match?.[1] || u.searchParams.get('id') || '').trim();
+      if (id && /^[\w-]{10,80}$/.test(id)) {
+        const enc = encodeURIComponent(id);
+        return {
+          mode: 'stream',
+          provider: 'gdrive',
+          streamSource: `https://drive.usercontent.google.com/download?id=${enc}&export=download&confirm=t`,
+          posterSources: [
+            `https://drive.google.com/thumbnail?id=${enc}&sz=w720`,
+            `https://lh3.googleusercontent.com/d/${enc}=w720`,
+          ],
+          previewEmbedUrl: '',
+          playEmbedUrl: `https://drive.google.com/file/d/${enc}/preview`,
+        };
+      }
+    }
+
+    if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtu.be') {
+      let id = '';
+      if (host === 'youtu.be') id = u.pathname.slice(1).split('/')[0] || '';
+      else if (u.pathname.startsWith('/shorts/')) id = u.pathname.split('/')[2] || '';
+      else if (u.pathname.startsWith('/embed/')) id = u.pathname.split('/')[2] || '';
+      else id = u.searchParams.get('v') || '';
+      if (/^[\w-]{6,20}$/.test(id)) {
+        const enc = encodeURIComponent(id);
+        return {
+          mode: 'embed',
+          provider: 'youtube',
+          streamSource: '',
+          posterSources: [
+            `https://i.ytimg.com/vi/${enc}/hqdefault.jpg`,
+            `https://i.ytimg.com/vi/${enc}/mqdefault.jpg`,
+          ],
+          previewEmbedUrl: `https://www.youtube-nocookie.com/embed/${enc}?autoplay=1&mute=1&loop=1&playlist=${enc}&controls=0&modestbranding=1&rel=0&disablekb=1&fs=0&iv_load_policy=3&playsinline=1`,
+          playEmbedUrl: `https://www.youtube-nocookie.com/embed/${enc}?autoplay=1&rel=0&modestbranding=1&playsinline=1&iv_load_policy=3&fs=0`,
+        };
+      }
+    }
+
+    if (host === 'vimeo.com' || host === 'player.vimeo.com') {
+      const segments = u.pathname.split('/').filter(Boolean);
+      const id = segments.find((seg) => /^\d+$/.test(seg)) || '';
+      if (id) {
+        return {
+          mode: 'embed',
+          provider: 'vimeo',
+          streamSource: '',
+          posterSources: [],
+          previewEmbedUrl: `https://player.vimeo.com/video/${id}?autoplay=1&muted=1&loop=1&background=1&dnt=1`,
+          playEmbedUrl: `https://player.vimeo.com/video/${id}?autoplay=1&title=0&byline=0&portrait=0&dnt=1`,
+        };
+      }
+    }
+
+    if (host === 'loom.com' && (u.pathname.startsWith('/share/') || u.pathname.startsWith('/embed/'))) {
+      const id = u.pathname.split('/')[2] || '';
+      if (id) {
+        const enc = encodeURIComponent(id);
+        return {
+          mode: 'embed',
+          provider: 'loom',
+          streamSource: '',
+          posterSources: [],
+          previewEmbedUrl: `https://www.loom.com/embed/${enc}?hide_owner=true&hide_share=true&hide_title=true&hideEmbedTopBar=true&autoplay=1&muted=1`,
+          playEmbedUrl: `https://www.loom.com/embed/${enc}?hide_owner=true&hide_share=true&hide_title=true&hideEmbedTopBar=true&autoplay=1`,
+        };
+      }
+    }
+
+    if (host.endsWith('sharepoint.com') || host === '1drv.ms' || host === 'onedrive.live.com') {
+      if (host === 'onedrive.live.com' && u.pathname.includes('embed')) {
+        return {
+          mode: 'embed',
+          provider: 'none',
+          streamSource: '',
+          posterSources: [],
+          previewEmbedUrl: '',
+          playEmbedUrl: trimmed,
+        };
+      }
+      const dl = new URL(trimmed);
+      dl.searchParams.set('download', '1');
+      return {
+        mode: 'stream',
+        provider: 'direct',
+        streamSource: dl.toString(),
+        posterSources: [],
+        previewEmbedUrl: '',
+        playEmbedUrl: '',
+      };
+    }
+
+    if (u.protocol === 'https:') {
+      return {
+        mode: 'stream',
+        provider: 'direct',
+        streamSource: trimmed,
+        posterSources: [],
+        previewEmbedUrl: '',
+        playEmbedUrl: '',
+      };
+    }
+  } catch {
+    // ignore malformed URL
+  }
+  return { mode: 'none', provider: 'none', streamSource: '', posterSources: [], previewEmbedUrl: '', playEmbedUrl: '' };
+}
 
 function sanitizeImageDataUrl(input: unknown, maxChars = MAX_PHOTO_CHARS): string {
   if (typeof input !== 'string' || !input.trim()) return '';
@@ -78,11 +215,19 @@ async function ensureHostedVideoColumn(db: WritableDatabase) {
 }
 
 function shapeFeedback(row: Record<string, unknown>, includePrivate = false): PastStudentFeedbackItem {
+  const id = String(row.id);
   const submittedVideo = String(row.video_url || '');
   const hostedVideo = String(row.hosted_video_url || '');
   const playback = hostedVideo || submittedVideo;
+  const info = classifyVideoSource(playback);
+  const hasVideo = info.mode !== 'none';
+  const embedProvider: PastStudentFeedbackItem['embedProvider'] =
+    info.provider === 'gdrive' || info.provider === 'youtube' || info.provider === 'vimeo' || info.provider === 'loom'
+      ? info.provider
+      : 'none';
+
   return {
-    id: String(row.id),
+    id,
     studentName: String(row.student_name || ''),
     email: includePrivate ? String(row.email || '') : '',
     phone: includePrivate ? String(row.phone || '') : '',
@@ -96,9 +241,17 @@ function shapeFeedback(row: Record<string, unknown>, includePrivate = false): Pa
     placedAt: String(row.placed_at || ''),
     rating: Number(row.rating || 5),
     textFeedback: String(row.text_feedback || ''),
-    videoUrl: includePrivate ? submittedVideo : playback,
+    // Never expose raw Drive / hosted video URLs to public visitors
+    videoUrl: includePrivate ? submittedVideo : '',
     hostedVideoUrl: includePrivate ? hostedVideo : '',
-    playbackUrl: playback,
+    playbackUrl: includePrivate ? playback : '',
+    hasVideo,
+    videoMode: info.mode,
+    streamUrl: info.mode === 'stream' ? `/api/public/showcase-video/${encodeURIComponent(id)}/stream` : '',
+    posterUrl: hasVideo ? `/api/public/showcase-video/${encodeURIComponent(id)}/poster` : '',
+    previewEmbedUrl: info.previewEmbedUrl,
+    playEmbedUrl: info.playEmbedUrl,
+    embedProvider,
     photo: String(row.photo || ''),
     consent: Boolean(row.consent),
     status: (row.status as PastStudentFeedbackItem['status']) || 'pending',
@@ -111,6 +264,20 @@ function shapeFeedback(row: Record<string, unknown>, includePrivate = false): Pa
     createdAt: String(row.created_at || ''),
     updatedAt: String(row.updated_at || ''),
   };
+}
+
+function parseClampedRange(rangeHeader: string | undefined): { upstreamRange: string; requestedRange: boolean } {
+  if (!rangeHeader) {
+    return { upstreamRange: `bytes=0-${STREAM_CHUNK_BYTES - 1}`, requestedRange: false };
+  }
+  const match = /^bytes=(\d+)-(\d*)$/i.exec(rangeHeader.trim());
+  if (!match) {
+    return { upstreamRange: `bytes=0-${STREAM_CHUNK_BYTES - 1}`, requestedRange: true };
+  }
+  const start = Number.parseInt(match[1], 10);
+  const rawEnd = match[2] ? Number.parseInt(match[2], 10) : start + STREAM_CHUNK_BYTES - 1;
+  const end = Math.max(start, Math.min(rawEnd, start + STREAM_CHUNK_BYTES - 1));
+  return { upstreamRange: `bytes=${start}-${end}`, requestedRange: true };
 }
 
 async function resolveCourseTitle(db: Database, courseId: string, fallbackTitle: string): Promise<string> {
@@ -153,13 +320,13 @@ async function sendBrochureThankYouEmail(
       `Thank you for downloading the course brochure for ${String(course.title)} from ${brand.academyName}!`,
       '',
       'Here is what makes PBS stand out for civil, mechanical, electrical, and architectural engineers:',
-      '- 50+ Students Placed across DAR, WSP, AECOM, Stantec, Zamil, Neilsoft, Pinnacle, Jacobs, Ramboll, AtkinsRealis, Mott MacDonald, L&T, Arup & Shapoorji Pallonji.',
+      '- 50+ Students Placed across DAR, WSP, AECOM, Stantec, Zamil Steel, Neilsoft, Pinnacle, Jacobs, Ramboll, AtkinsRealis, Mott MacDonald, L&T, Arup & Shapoorji Pallonji.',
       '- 15+ Years Experienced Industry Mentors guiding real production BIM workflows (Revit, Navisworks, Clash Coordination, LOD 350-400 & ISO 19650).',
       `- Pocket-Friendly Course Fee (${feeText}) vs. overpriced INR 2,50,000+ market programs.`,
       '- FREE Official PBS Welcome Kit Worth INR 2,000 included on enrollment.',
       '- Official Online Verified Certificate of Completion with unique PBS-CERT credential ID & LinkedIn verification.',
       '',
-      'Explore batch dates, syllabus, student portrait video reviews, and apply online anytime:',
+      'Explore batch dates, syllabus, student video reviews, and apply online anytime:',
       courseUrl,
       '',
       `Have questions about syllabus, career guidance, or upcoming batches? Simply reply to this email or write to ${brand.supportEmail}.`,
@@ -196,7 +363,131 @@ export function mountShowcaseFeedback(
     next();
   });
 
-  // 2. Admin-Managed Sample Certificate (Uploaded from PDF or Image — Shared by Explore Courses & Brochure PDF)
+  // 2. Locked Public Video Poster & Range-Stream Proxy (Hides underlying Drive / Video URLs completely)
+  app.get('/api/public/showcase-video/:id/poster', route(async (req, res) => {
+    await ensureHostedVideoColumn(db);
+    const id = field(req.params.id, 'video ID', 80);
+    const row = await db
+      .prepare("SELECT video_url, hosted_video_url, photo FROM past_student_feedback WHERE id = ? AND status = 'approved'")
+      .get(id);
+    if (!row) {
+      res.status(404).end();
+      return;
+    }
+    const rawUrl = String(row.hosted_video_url || row.video_url || '');
+    const info = classifyVideoSource(rawUrl);
+
+    for (const thumbUrl of info.posterSources) {
+      try {
+        const upstream = await fetch(thumbUrl, {
+          redirect: 'follow',
+          headers: { 'User-Agent': PROXY_USER_AGENT, Accept: 'image/webp,image/jpeg,image/png,*/*;q=0.8' },
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!upstream.ok) {
+          await upstream.body?.cancel();
+          continue;
+        }
+        const ct = (upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+        if (!ct.startsWith('image/')) {
+          await upstream.body?.cancel();
+          continue;
+        }
+        const buf = Buffer.from(await upstream.arrayBuffer());
+        if (buf.length < 300 || buf.length > 2 * 1024 * 1024) continue;
+        res.set('Content-Type', ct);
+        res.set('Cache-Control', 'public, max-age=86400');
+        res.send(buf);
+        return;
+      } catch {
+        // try next thumbnail candidate
+      }
+    }
+
+    const photo = String(row.photo || '');
+    const photoMatch = photo.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+    if (photoMatch) {
+      res.set('Content-Type', photoMatch[1] === 'image/jpg' ? 'image/jpeg' : photoMatch[1]);
+      res.set('Cache-Control', 'public, max-age=86400');
+      res.send(Buffer.from(photoMatch[2], 'base64'));
+      return;
+    }
+
+    res.status(404).end();
+  }));
+
+  app.get('/api/public/showcase-video/:id/stream', route(async (req, res) => {
+    await ensureHostedVideoColumn(db);
+    const id = field(req.params.id, 'video ID', 80);
+    const row = await db
+      .prepare("SELECT video_url, hosted_video_url FROM past_student_feedback WHERE id = ? AND status = 'approved'")
+      .get(id);
+    if (!row) {
+      res.status(404).end();
+      return;
+    }
+    const rawUrl = String(row.hosted_video_url || row.video_url || '');
+    const info = classifyVideoSource(rawUrl);
+    if (info.mode !== 'stream' || !info.streamSource) {
+      res.status(404).end();
+      return;
+    }
+
+    const { upstreamRange } = parseClampedRange(req.headers.range);
+    try {
+      const upstream = await fetch(info.streamSource, {
+        redirect: 'follow',
+        headers: {
+          'User-Agent': PROXY_USER_AGENT,
+          Range: upstreamRange,
+        },
+        signal: AbortSignal.timeout(12000),
+      });
+
+      if (!upstream.ok && upstream.status !== 206) {
+        await upstream.body?.cancel();
+        res.status(502).end();
+        return;
+      }
+
+      const rawCt = (upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      if (rawCt.includes('text/html') || rawCt.includes('application/json') || rawCt.includes('text/plain')) {
+        await upstream.body?.cancel();
+        res.status(502).end();
+        return;
+      }
+
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      if (!buf.length || buf.length > 4 * 1024 * 1024) {
+        res.status(502).end();
+        return;
+      }
+
+      // Sniff HTML error pages that lacked text/html header
+      const headAscii = buf.subarray(0, 64).toString('utf8').trimStart().toLowerCase();
+      if (headAscii.startsWith('<!doctype') || headAscii.startsWith('<html')) {
+        res.status(502).end();
+        return;
+      }
+
+      const contentType = rawCt.startsWith('video/') ? rawCt : 'video/mp4';
+      const contentRange = upstream.headers.get('content-range');
+
+      res.status(upstream.status === 206 && contentRange ? 206 : 200);
+      res.set('Content-Type', contentType);
+      res.set('Accept-Ranges', 'bytes');
+      if (contentRange) res.set('Content-Range', contentRange);
+      res.set('Content-Length', String(buf.length));
+      res.set('Content-Disposition', 'inline');
+      res.set('X-Content-Type-Options', 'nosniff');
+      res.set('Cache-Control', 'public, max-age=3600');
+      res.send(buf);
+    } catch {
+      res.status(502).end();
+    }
+  }));
+
+  // 3. Admin-Managed Sample Certificate (Uploaded from PDF or Image — Shared by Explore Courses & Brochure PDF)
   app.get('/api/public/showcase-assets/sample-certificate', route(async (_req, res) => {
     const dataUrl = await setting(db, SAMPLE_CERT_SETTING_KEY);
     if (!dataUrl) {
@@ -237,7 +528,7 @@ export function mountShowcaseFeedback(
     res.status(204).end();
   }));
 
-  // 3. Delete Lead Student Data (Single & Bulk)
+  // 4. Delete Lead Student Data (Single & Bulk)
   app.delete('/api/admin/leads/:id', route(async (req, res) => {
     const admin = await requireAccount(db, req, 'admin');
     const id = field(req.params.id, 'lead ID', 80);
@@ -270,7 +561,7 @@ export function mountShowcaseFeedback(
     res.json({ deleted: removed });
   }));
 
-  // 4. Public Showcase Data for Explore Courses & Brochure PDF
+  // 5. Public Showcase Data for Explore Courses & Brochure PDF
   app.get('/api/public/showcase-feedback', route(async (_req, res) => {
     await ensureHostedVideoColumn(db);
     const [videoRows, exploreRows, brochureRows, courseRows, sampleTemplate, customCert, customCertRev] = await Promise.all([
@@ -319,7 +610,7 @@ export function mountShowcaseFeedback(
     });
   }));
 
-  // 5. Public Shareable Past-Student Feedback Submission (/feedback)
+  // 6. Public Shareable Past-Student Feedback Submission (/feedback)
   app.post('/api/public/past-feedback', limitAttempts(10, hosted ? db : undefined), route(async (req, res) => {
     await ensureHostedVideoColumn(db);
     const studentName = field(req.body?.studentName, 'full name', 120);
@@ -336,12 +627,12 @@ export function mountShowcaseFeedback(
     const placedAt = placed ? field(req.body?.placedAt, 'placement date / timeline', 80, false) : '';
     const rating = integer(req.body?.rating ?? 5, 'rating', 1, 5);
     const textFeedback = field(req.body?.textFeedback, 'text feedback', 2000, false);
-    const videoUrl = httpsLink(req.body?.videoUrl, 'portrait video feedback link', false);
+    const videoUrl = httpsLink(req.body?.videoUrl, 'video feedback link', false);
     const photo = sanitizeImageDataUrl(req.body?.photo);
     const consent = req.body?.consent === true;
 
     if (!textFeedback && !videoUrl) {
-      throw badRequest('Please write your text feedback or share a portrait video feedback link.');
+      throw badRequest('Please write your text feedback or share a video feedback link.');
     }
     if (!consent) {
       throw badRequest('Please confirm consent so PBS can review and publish your feedback.');
@@ -368,7 +659,7 @@ export function mountShowcaseFeedback(
     });
   }));
 
-  // 6. Admin Past-Student Feedback Management
+  // 7. Admin Past-Student Feedback Management
   app.get('/api/admin/past-feedback', route(async (req, res) => {
     await requireAccount(db, req, 'admin');
     await ensureHostedVideoColumn(db);
@@ -421,7 +712,7 @@ export function mountShowcaseFeedback(
     const hostedVideoUrl = httpsLink(req.body?.hostedVideoUrl, 'PBS Drive hosted video link', false);
     const photo = sanitizeImageDataUrl(req.body?.photo);
     const hasVideo = Boolean(hostedVideoUrl || videoUrl);
-    if (!textFeedback && !hasVideo) throw badRequest('Enter text feedback or a portrait video link.');
+    if (!textFeedback && !hasVideo) throw badRequest('Enter text feedback or a video link.');
 
     const showOnExplore = req.body?.showOnExplore !== false;
     const featuredVideo = hasVideo && req.body?.featuredVideo === true;
@@ -433,7 +724,7 @@ export function mountShowcaseFeedback(
     await transaction(db, async (tx) => {
       if (featuredVideo) {
         const count = Number((await tx.prepare("SELECT COUNT(*) AS n FROM past_student_feedback WHERE status = 'approved' AND featured_video = 1 AND (hosted_video_url <> '' OR video_url <> '')").get())?.n || 0);
-        if (count >= 5) throw conflict('Maximum 5 portrait student videos can be featured on Explore Courses. Unselect one first.');
+        if (count >= 5) throw conflict('Maximum 5 student videos can be featured on Explore Courses. Unselect one first.');
       }
       if (featuredBrochure) {
         const count = Number((await tx.prepare("SELECT COUNT(*) AS n FROM past_student_feedback WHERE status = 'approved' AND featured_brochure = 1 AND text_feedback <> ''").get())?.n || 0);
@@ -495,7 +786,7 @@ export function mountShowcaseFeedback(
     await transaction(db, async (tx) => {
       if (featuredVideo) {
         const count = Number((await tx.prepare("SELECT COUNT(*) AS n FROM past_student_feedback WHERE id <> ? AND status = 'approved' AND featured_video = 1 AND (hosted_video_url <> '' OR video_url <> '')").get(feedbackId))?.n || 0);
-        if (count >= 5) throw conflict('Maximum 5 portrait student videos can be featured on Explore Courses. Unselect another video first.');
+        if (count >= 5) throw conflict('Maximum 5 student videos can be featured on Explore Courses. Unselect another video first.');
       }
       if (featuredBrochure) {
         const count = Number((await tx.prepare("SELECT COUNT(*) AS n FROM past_student_feedback WHERE id <> ? AND status = 'approved' AND featured_brochure = 1 AND text_feedback <> ''").get(feedbackId))?.n || 0);
@@ -534,7 +825,7 @@ export function mountShowcaseFeedback(
     res.status(204).end();
   }));
 
-  // 7. Circulate Feedback Link to Past Students by Email
+  // 8. Circulate Feedback Link to Past Students by Email
   app.post('/api/admin/past-feedback/send-invite', limitAttempts(10, hosted ? db : undefined), route(async (req, res) => {
     const admin = await requireAccount(db, req, 'admin');
     const senderId = await manualMailSender(db, admin.id);
@@ -575,9 +866,9 @@ export function mountShowcaseFeedback(
         `Hello ${name},`,
         '',
         `We are proud of your journey with ${brand.academyName}!`,
-        'Could you spare 2 minutes to share your text review and a short vertical/portrait video (9:16 phone recording) about your training & placement journey? Your story inspires upcoming BIM engineers and may be featured on our Explore Courses page and official Course Brochure.',
+        'Could you spare 2 minutes to share your text review and a short vertical video about your training & placement journey? Your story inspires upcoming BIM engineers and may be featured on our Explore Courses page and official Course Brochure.',
         '',
-        'Submit your text or portrait video feedback directly here (no login required):',
+        'Submit your text or video feedback directly here (no login required):',
         feedbackUrl,
         '',
         'Thank you for being part of the PBS community!',
