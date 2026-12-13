@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
+import { Analytics } from '@vercel/analytics/react';
 import { PortalBrand } from './components/student-dashboard/PortalUI';
 import { PasswordForm } from './live/AccountForms';
 import { api, messageFrom, send } from './live/api';
@@ -161,14 +162,14 @@ function Portal() {
 
 export default function App() {
   const cleanPath = window.location.pathname.replace(/\/$/, '');
-  if (cleanPath === '/app') return <PublicMobileApp />;
+  if (cleanPath === '/app') return <><PublicMobileApp /><Analytics /></>;
   if (cleanPath === '/feedback' || cleanPath === '/share-feedback') {
-    return <Suspense fallback={<p className="pbs-route-loading" role="status">Opening feedback form…</p>}><PublicStudentFeedbackPage /></Suspense>;
+    return <><Suspense fallback={<p className="pbs-route-loading" role="status">Opening feedback form…</p>}><PublicStudentFeedbackPage /></Suspense><Analytics /></>;
   }
   const courseId = window.location.pathname.match(/^\/courses\/([\w-]+)\/?$/)?.[1];
-  if (courseId || cleanPath === '/explore') return <Suspense fallback={<p className="pbs-route-loading" role="status">Opening courses…</p>}><PublicExplore courseId={courseId} /></Suspense>;
+  if (courseId || cleanPath === '/explore') return <><Suspense fallback={<p className="pbs-route-loading" role="status">Opening courses…</p>}><PublicExplore courseId={courseId} /></Suspense><Analytics /></>;
   const certificateToken = window.location.pathname.match(/^\/verify\/certificate\/([\w-]+)$/)?.[1];
-  if (certificateToken) return <PublicCertificate token={certificateToken} />;
+  if (certificateToken) return <><PublicCertificate token={certificateToken} /><Analytics /></>;
   const id = portfolioId();
-  return id ? <Suspense fallback={<p className="pbs-route-loading" role="status">Opening portfolio…</p>}><PublicPortfolio id={id} /></Suspense> : <Portal />;
+  return id ? <><Suspense fallback={<p className="pbs-route-loading" role="status">Opening portfolio…</p>}><PublicPortfolio id={id} /></Suspense><Analytics /></> : <><Portal /><Analytics /></>;
 }
