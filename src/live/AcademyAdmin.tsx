@@ -1,6 +1,7 @@
-import {RemoveEnrollments,type EnrollmentRemovalResult} from './RemoveEnrollments';
+import { RemoveEnrollments, type EnrollmentRemovalResult } from './RemoveEnrollments';
+import { ExpensesMoneyFlow } from './ExpensesMoneyFlow';
 import { useState } from 'react';
-import { ArrowDownToLine, ArrowRight, Bell, CalendarDays, Check, Cloud, CreditCard, IndianRupee, Search, Settings, ShieldCheck, Users } from 'lucide-react';
+import { ArrowDownToLine, ArrowRight, Bell, CalendarDays, Check, Cloud, CreditCard, IndianRupee, Search, Settings, ShieldCheck, Trash2, Users, Wallet } from 'lucide-react';
 import { send, messageFrom } from './api';
 import { useBranding } from './Branding';
 import type { AdminWorkspaceData, Enrollment } from './types';
@@ -29,7 +30,7 @@ export function AdminOverview({ data, academy, navigate, onEnroll }: {
   return <div className="pbs-live-stack">
     <section className="pbs-academy-welcome">
       <div><p className="pbs-eyebrow">PBS academy · Administration</p><h2>A clear view of your academy.</h2><p>Manage learning, follow up on fees, and keep every student moving forward.</p>
-        <div className="pbs-actions"><Button onClick={onEnroll}><Users size={17} /> Enroll a student</Button><Button quiet onClick={() => navigate('enrollments')}>Review applications <ArrowRight size={17} /></Button></div>
+        <div className="pbs-actions"><Button onClick={onEnroll}><Users size={17} /> Enroll a student</Button><Button quiet onClick={() => navigate('enrollments')}>Review applications <ArrowRight size={17} /></Button><Button quiet onClick={() => navigate('payments')}><Wallet size={17} /> Money flow &amp; expenses</Button></div>
       </div><div className="pbs-academy-emblem" aria-hidden="true"><img src={brand.logoUrl} width="100" height="100" /><span>{brand.academyName}</span></div>
     </section>
     <dl className="pbs-learning-stats pbs-academy-stats">
@@ -49,6 +50,7 @@ export function AdminOverview({ data, academy, navigate, onEnroll }: {
       <Panel title="Needs your attention">
         <button className="pbs-action-row" onClick={() => navigate('enrollments')}><span className="pbs-row-icon"><Users /></span><span><strong>Enrollment applications</strong><small>{pending} awaiting your decision</small></span><ArrowRight /></button>
         <button className="pbs-action-row" onClick={() => navigate('payments')}><span className="pbs-row-icon"><CreditCard /></span><span><strong>Payment references</strong><small>{reported} awaiting verification</small></span><ArrowRight /></button>
+        <button className="pbs-action-row" onClick={() => navigate('payments')}><span className="pbs-row-icon"><Wallet /></span><span><strong>Money flow &amp; course expenses</strong><small>Track running costs, fees IN &amp; net cash flow</small></span><ArrowRight /></button>
         <button className="pbs-action-row" onClick={() => navigate('integrations')}><span className="pbs-row-icon"><Cloud /></span><span><strong>Course access</strong><small>{academy?.grants.filter(item => item.status === 'failed').length || 0} invitations need attention</small></span><ArrowRight /></button>
         <div className="pbs-inset pbs-gold-inset"><ShieldCheck size={19} /><p>Receipts count only verified payments. Submitted references stay in your review queue.</p></div>
       </Panel>
@@ -57,25 +59,51 @@ export function AdminOverview({ data, academy, navigate, onEnroll }: {
   </div>;
 }
 
-export function GrantAccessButton({ enrollment, onSaved }: { enrollment: Enrollment; onSaved: () => Promise<unknown> }) {
+export function GrantAccessButton({ enrollment, onSaved, allowDelete = true }: { enrollment: Enrollment; onSaved: () => Promise<unknown>; allowDelete?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
-  return <div className="pbs-access-action"><Button quiet disabled={busy || enrollment.accessPaused || enrollment.coursePaused} onClick={async () => {
-    setBusy(true); setNotice('');
-    try {
-      const result = await send<{ status: string; error?: string }>(`/admin/enrollments/${enrollment.id}/access`);
-      setNotice(result.status === 'granted' ? `Access granted to ${enrollment.email}` : result.error || 'Access needs attention.');
-      await onSaved();
-    } catch (error) { setNotice(messageFrom(error)); } finally { setBusy(false); }
-  }}><Cloud size={16} /> {busy ? 'Granting access…' : 'Grant OneDrive access'}</Button>{notice && <small role="status">{notice}</small>}</div>;
+  const [deleting, setDeleting] = useState(false);
+  return <div style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+    <div className="pbs-access-action">
+      <Button quiet disabled={busy || enrollment.accessPaused || enrollment.coursePaused} onClick={async () => {
+        setBusy(true); setNotice('');
+        try {
+          const result = await send<{ status: string; error?: string }>(`/admin/enrollments/${enrollment.id}/access`);
+          setNotice(result.status === 'granted' ? `Access granted to ${enrollment.email}` : result.error || 'Access needs attention.');
+          await onSaved();
+        } catch (error) { setNotice(messageFrom(error)); } finally { setBusy(false); }
+      }}><Cloud size={16} /> {busy ? 'Granting access…' : 'Grant OneDrive access'}</Button>
+      {notice && <small role="status">{notice}</small>}
+    </div>
+    {allowDelete && (
+      <Button quiet onClick={() => setDeleting(true)}>
+        <Trash2 size={16} /> Delete assigned course
+      </Button>
+    )}
+    {deleting && (
+      <RemoveEnrollments
+        ids={[enrollment.id]}
+        defaultPurgeCourseData
+        title={`Delete assigned course · ${enrollment.courseTitle}`}
+        onClose={() => setDeleting(false)}
+        onSaved={async () => {
+          setDeleting(false);
+          await onSaved();
+        }}
+      />
+    )}
+  </div>;
 }
 
 export function PaymentLedger({ data, academy, open, onSaved }: {
   data: AdminWorkspaceData; academy: AdminAcademyData; open: EnrollmentAction; onSaved: () => Promise<unknown>;
 }) {
+  const [tab, setTab] = useState<'ledger' | 'money-flow'>('ledger');
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
-  const [selected,setSelected]=useState<string[]>([]),[removing,setRemoving]=useState<string[]>(),[removalNotice,setRemovalNotice]=useState('');
+  const [selected, setSelected] = useState<string[]>([]);
+  const [removing, setRemoving] = useState<{ ids: string[]; purge: boolean }>();
+  const [removalNotice, setRemovalNotice] = useState('');
   const [dialog, setDialog] = useState<{ kind: 'reminder' | 'followup'; enrollment: Enrollment } | { kind: 'settings' }>();
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
   const records = data.enrollments.filter(item => {
@@ -85,44 +113,61 @@ export function PaymentLedger({ data, academy, open, onSaved }: {
        filter === 'paid' && item.status === 'approved' && balance(item) === 0 || filter === 'overdue' && item.status === 'approved' && balance(item) > 0 && detail?.dueDate && detail.dueDate < today);
   });
   return <div className="pbs-live-stack">
-    <Panel title="Payment destination" action={<Button quiet onClick={() => setDialog({ kind: 'settings' })}><Settings size={16} /> Payment settings</Button>}>
-      <div className="pbs-section-top"><div><strong>{academy.payment.paymentName}</strong><p className="pbs-muted">{academy.payment.paymentUpiId || 'Add your UPI ID to enable student payments.'}</p></div><Status value={academy.payment.paymentUpiId ? 'Payments enabled' : 'Setup needed'} /></div>
-    </Panel>
-    <Panel title="Enrollment & payment ledger" action={<a className="pbs-button pbs-button-outline" href="/api/admin/payment-ledger.csv"><ArrowDownToLine size={16} /> Export CSV</a>}>
-      <div className="pbs-ledger-filters"><label className="pbs-live-search"><Search size={17} /><input type="search" aria-label="Search payment ledger" placeholder="Find a student, email or course" value={query} onChange={e => setQuery(e.target.value)} /></label>
-        <Field label="Payment status"><select value={filter} onChange={e => setFilter(e.target.value)}><option value="all">All records</option><option value="review">Reference to verify</option><option value="due">Balance due</option><option value="overdue">Past due date</option><option value="paid">Fully paid</option></select></Field></div>
-      {removalNotice&&<p className="pbs-form-status" role="status">{removalNotice}</p>}
-      <div className="pbs-actions"><Button quiet disabled={!records.length||records.length>25} onClick={()=>setSelected(records.map(e=>e.id))}>Select visible enrollments</Button><Button quiet disabled={!selected.length} onClick={()=>setSelected([])}>Clear selection</Button><Button quiet disabled={!selected.length} onClick={()=>setRemoving([...selected])}>Remove selected enrollments{selected.length?` (${selected.length})`:""}</Button></div>
-      <p className="pbs-muted">{records.length} records · Amounts in INR · Verified payments only</p>
-      {!records.length && <Empty title="No matching payment records">Applications and admin enrollments appear here with their complete fee history.</Empty>}
-      {records.map(item => {
-        const detail = academy.details.find(row => row.enrollmentId === item.id);
-        const reminder = academy.reminders.find(row => row.enrollmentId === item.id);
-        const access = academy.grants.find(row => row.enrollmentId === item.id);
-        return <article className="pbs-ledger-record" key={item.id}>
-          <label className="pbs-check" style={{marginBottom:12}}><input type="checkbox" aria-label={`Select enrollment for ${item.email} — ${item.courseTitle}`} checked={selected.includes(item.id)} disabled={!selected.includes(item.id)&&selected.length>=25} onChange={event=>setSelected(current=>event.target.checked?[...current,item.id]:current.filter(id=>id!==item.id))}/> Select enrollment</label>
-          <div className="pbs-section-top"><div><h3>{item.studentName}</h3><p className="pbs-muted">{item.email}</p><p>{item.courseTitle}</p></div><Status value={item.status} /></div>
-          <div className="pbs-ledger-amounts"><div><small>Agreed fee</small><strong>{money(item.total)}</strong></div><div><small>Verified paid</small><strong>{money(item.paid)}</strong></div><div><small>Outstanding</small><strong>{money(balance(item))}</strong></div><div><small>Awaiting verification</small><strong>{money(item.requestedPayment)}</strong></div></div>
-          <p className="pbs-muted">{detail?.source === 'admin' ? 'Enrolled by admin' : detail?.source === 'student' ? 'Student application' : 'Enrollment recorded'} · {dateLabel(item.submittedAt)}{detail?.dueDate ? ` · Due ${dateLabel(detail.dueDate)}` : ''}</p>
-          {item.reference && <p className="pbs-reference">Bank reference <code>{item.reference}</code></p>}
-          {Boolean(item.discount) && <p className="pbs-muted">Offer: {item.promotionTitle} · {money(item.discount!)} saved{item.promotionCode ? ` · Code ${item.promotionCode}` : ''} · Listed fee {money(item.listPrice || item.total)}</p>}
-          <div className="pbs-actions">
-            {item.status === 'pending' && <Button onClick={() => open('review', item)}>Review application</Button>}
-            {item.status === 'approved' && balance(item) > 0 && <><Button onClick={() => open('payment', item)}>{item.requestedPayment ? 'Verify payment' : 'Record payment'}</Button><Button quiet onClick={() => setDialog({ kind: 'reminder', enrollment: item })}><Bell size={16} /> Send reminder</Button></>}
-            {item.requestedPayment > 0 && item.status === 'approved' && <Button quiet onClick={() => open('reject-payment', item)}>Decline reference</Button>}
-            {item.status !== 'rejected' && <Button quiet onClick={() => open('edit-fee', item)}>Edit agreed fee</Button>}
-            <Button quiet onClick={() => setDialog({ kind: 'followup', enrollment: item })}><CalendarDays size={16} /> Due date & notes</Button>
-            {item.status === 'approved' && <GrantAccessButton enrollment={item} onSaved={onSaved} />}
-          </div>
-          {(reminder || access) && <div className="pbs-ledger-meta">{reminder && <small><Bell size={13} /> {dateLabel(reminder.sentAt)} · {reminder.channel} · {reminder.status}</small>}{access && <small><Cloud size={13} /> OneDrive {access.status}</small>}</div>}
-        </article>;
-      })}
-    </Panel>
-    <Panel title="Reminder history">
-      {!academy.reminders.length && <Empty title="No reminders sent">Send a reminder from a student's payment record.</Empty>}
-      {academy.reminders.slice(0, 20).map(reminder => <article className="pbs-record-row" key={reminder.id}><div><strong>{data.enrollments.find(item => item.id === reminder.enrollmentId)?.studentName || 'Student'}</strong><p className="pbs-muted">{dateTimeLabel(reminder.sentAt)} · {reminder.channel} · {reminder.status}</p><p className="pbs-pre-wrap">{reminder.body}</p>{reminder.error && <p className="pbs-form-error">{reminder.error}</p>}</div></article>)}
-    </Panel>
-    {removing&&<RemoveEnrollments ids={removing} onClose={()=>setRemoving(undefined)} onSaved={async(result:EnrollmentRemovalResult)=>{await onSaved();setRemoving(undefined);setSelected([]);setRemovalNotice(`${result.removed.enrollments} enrollments and ${result.removed.receipts} receipts removed. Student accounts and passwords were kept.${result.permissionCleanupPending?' OneDrive permission cleanup is queued; retry from Data reset if needed.':''}`);}}/>}
+    <div className="pbs-role-control pbs-form-switch" role="group" aria-label="Finance view">
+      <button type="button" aria-pressed={tab === 'ledger'} onClick={() => setTab('ledger')}>
+        Payments &amp; receipts ledger
+      </button>
+      <button type="button" aria-pressed={tab === 'money-flow'} onClick={() => setTab('money-flow')}>
+        Money Flow &amp; Course Expenses
+      </button>
+    </div>
+
+    {tab === 'money-flow' ? (
+      <ExpensesMoneyFlow courses={data.courses} />
+    ) : (
+      <>
+        <ExpensesMoneyFlow courses={data.courses} compact onOpenFull={() => setTab('money-flow')} />
+        <Panel title="Payment destination" action={<Button quiet onClick={() => setDialog({ kind: 'settings' })}><Settings size={16} /> Payment settings</Button>}>
+          <div className="pbs-section-top"><div><strong>{academy.payment.paymentName}</strong><p className="pbs-muted">{academy.payment.paymentUpiId || 'Add your UPI ID to enable student payments.'}</p></div><Status value={academy.payment.paymentUpiId ? 'Payments enabled' : 'Setup needed'} /></div>
+        </Panel>
+        <Panel title="Enrollment & payment ledger" action={<a className="pbs-button pbs-button-outline" href="/api/admin/payment-ledger.csv"><ArrowDownToLine size={16} /> Export CSV</a>}>
+          <div className="pbs-ledger-filters"><label className="pbs-live-search"><Search size={17} /><input type="search" aria-label="Search payment ledger" placeholder="Find a student, email or course" value={query} onChange={e => setQuery(e.target.value)} /></label>
+            <Field label="Payment status"><select value={filter} onChange={e => setFilter(e.target.value)}><option value="all">All records</option><option value="review">Reference to verify</option><option value="due">Balance due</option><option value="overdue">Past due date</option><option value="paid">Fully paid</option></select></Field></div>
+          {removalNotice && <p className="pbs-form-status" role="status">{removalNotice}</p>}
+          <div className="pbs-actions"><Button quiet disabled={!records.length || records.length > 25} onClick={() => setSelected(records.map(e => e.id))}>Select visible enrollments</Button><Button quiet disabled={!selected.length} onClick={() => setSelected([])}>Clear selection</Button><Button quiet disabled={!selected.length} onClick={() => setRemoving({ ids: [...selected], purge: false })}>Remove selected enrollments{selected.length ? ` (${selected.length})` : ''}</Button></div>
+          <p className="pbs-muted">{records.length} records · Amounts in INR · Verified payments only</p>
+          {!records.length && <Empty title="No matching payment records">Applications and admin enrollments appear here with their complete fee history.</Empty>}
+          {records.map(item => {
+            const detail = academy.details.find(row => row.enrollmentId === item.id);
+            const reminder = academy.reminders.find(row => row.enrollmentId === item.id);
+            const access = academy.grants.find(row => row.enrollmentId === item.id);
+            return <article className="pbs-ledger-record" key={item.id}>
+              <label className="pbs-check" style={{ marginBottom: 12 }}><input type="checkbox" aria-label={`Select enrollment for ${item.email} — ${item.courseTitle}`} checked={selected.includes(item.id)} disabled={!selected.includes(item.id) && selected.length >= 25} onChange={event => setSelected(current => event.target.checked ? [...current, item.id] : current.filter(id => id !== item.id))} /> Select enrollment</label>
+              <div className="pbs-section-top"><div><h3>{item.studentName}</h3><p className="pbs-muted">{item.email}</p><p>{item.courseTitle}</p></div><Status value={item.status} /></div>
+              <div className="pbs-ledger-amounts"><div><small>Agreed fee</small><strong>{money(item.total)}</strong></div><div><small>Verified paid</small><strong>{money(item.paid)}</strong></div><div><small>Outstanding</small><strong>{money(balance(item))}</strong></div><div><small>Awaiting verification</small><strong>{money(item.requestedPayment)}</strong></div></div>
+              <p className="pbs-muted">{detail?.source === 'admin' ? 'Enrolled by admin' : detail?.source === 'student' ? 'Student application' : 'Enrollment recorded'} · {dateLabel(item.submittedAt)}{detail?.dueDate ? ` · Due ${dateLabel(detail.dueDate)}` : ''}</p>
+              {item.reference && <p className="pbs-reference">Bank reference <code>{item.reference}</code></p>}
+              {Boolean(item.discount) && <p className="pbs-muted">Offer: {item.promotionTitle} · {money(item.discount!)} saved{item.promotionCode ? ` · Code ${item.promotionCode}` : ''} · Listed fee {money(item.listPrice || item.total)}</p>}
+              <div className="pbs-actions">
+                {item.status === 'pending' && <Button onClick={() => open('review', item)}>Review application</Button>}
+                {item.status === 'approved' && balance(item) > 0 && <><Button onClick={() => open('payment', item)}>{item.requestedPayment ? 'Verify payment' : 'Record payment'}</Button><Button quiet onClick={() => setDialog({ kind: 'reminder', enrollment: item })}><Bell size={16} /> Send reminder</Button></>}
+                {item.requestedPayment > 0 && item.status === 'approved' && <Button quiet onClick={() => open('reject-payment', item)}>Decline reference</Button>}
+                {item.status !== 'rejected' && <Button quiet onClick={() => open('edit-fee', item)}>Edit agreed fee</Button>}
+                <Button quiet onClick={() => setDialog({ kind: 'followup', enrollment: item })}><CalendarDays size={16} /> Due date &amp; notes</Button>
+                {item.status === 'approved' && <GrantAccessButton enrollment={item} onSaved={onSaved} allowDelete={false} />}
+                <Button quiet onClick={() => setRemoving({ ids: [item.id], purge: true })}><Trash2 size={16} /> Delete assigned course</Button>
+              </div>
+              {(reminder || access) && <div className="pbs-ledger-meta">{reminder && <small><Bell size={13} /> {dateLabel(reminder.sentAt)} · {reminder.channel} · {reminder.status}</small>}{access && <small><Cloud size={13} /> OneDrive {access.status}</small>}</div>}
+            </article>;
+          })}
+        </Panel>
+        <Panel title="Reminder history">
+          {!academy.reminders.length && <Empty title="No reminders sent">Send a reminder from a student's payment record.</Empty>}
+          {academy.reminders.slice(0, 20).map(reminder => <article className="pbs-record-row" key={reminder.id}><div><strong>{data.enrollments.find(item => item.id === reminder.enrollmentId)?.studentName || 'Student'}</strong><p className="pbs-muted">{dateTimeLabel(reminder.sentAt)} · {reminder.channel} · {reminder.status}</p><p className="pbs-pre-wrap">{reminder.body}</p>{reminder.error && <p className="pbs-form-error">{reminder.error}</p>}</div></article>)}
+        </Panel>
+      </>
+    )}
+    {removing && <RemoveEnrollments ids={removing.ids} defaultPurgeCourseData={removing.purge} onClose={() => setRemoving(undefined)} onSaved={async (result: EnrollmentRemovalResult) => { await onSaved(); setRemoving(undefined); setSelected([]); setRemovalNotice(`${result.removed.enrollments} ${result.removed.enrollments === 1 ? 'assigned course' : 'enrollments'} and ${result.removed.receipts} receipts removed.${result.purgedCourseData ? ' All course access, support issues and course learning records were cleared.' : ''} Student accounts and passwords were kept.${result.permissionCleanupPending ? ' OneDrive permission cleanup is queued; retry from Data reset if needed.' : ''}`); }} />}
     {dialog?.kind === 'settings' && <PaymentSettingsForm payment={academy.payment} onClose={() => setDialog(undefined)} onSaved={async () => { await onSaved(); setDialog(undefined); }} />}
     {dialog?.kind === 'followup' && <FollowupForm enrollment={dialog.enrollment} detail={academy.details.find(item => item.enrollmentId === dialog.enrollment.id)} onClose={() => setDialog(undefined)} onSaved={async () => { await onSaved(); setDialog(undefined); }} />}
     {dialog?.kind === 'reminder' && <ReminderForm enrollment={dialog.enrollment} onClose={() => setDialog(undefined)} onSaved={async () => { await onSaved(); }} />}
