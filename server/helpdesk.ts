@@ -6,6 +6,7 @@ import { type Database, type WritableDatabase, makeId, now, transaction } from '
 import { conflict, route } from './http.js';
 import { manualMailSender } from './mail-senders.js';
 import { sendPortalMail } from './mail-transport.js';
+import { mountMaintenance } from './maintenance.js';
 
 const KEY_PUSH_ALWAYS_ON_GLOBAL = 'push_always_on_global';
 
@@ -188,9 +189,11 @@ export async function notifyTicketLifecycle(
 export function mountHelpdesk(
   app: Express,
   db: WritableDatabase,
-  _hosted: boolean,
-  _defer?: (task: Promise<unknown>) => void
+  hosted: boolean,
+  defer?: (task: Promise<unknown>) => void
 ) {
+  mountMaintenance(app, db, hosted, defer);
+
   /* =========================================================================
      PBS APPLICATION NOTIFICATIONS — "ALWAYS ON" OPTION
      ========================================================================= */
@@ -224,6 +227,7 @@ export function mountHelpdesk(
         const nextUser = req.body.userAlwaysOn === true;
         await saveSetting(tx, `push_always_on_user:${account.id}`, nextUser ? '1' : '0');
         if (nextUser) {
+          // Ensure push preferences are enabled across all categories when Always-On is turned on
           const allCats = JSON.stringify({ live: true, learning: true, messages: true, fees: true, certificates: true, admin: true });
           await tx
             .prepare(`INSERT INTO push_preferences (account_id, enabled, previews, categories, updated_at) VALUES (?, 1, 1, ?, ?)
