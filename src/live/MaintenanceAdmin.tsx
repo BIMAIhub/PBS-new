@@ -1,19 +1,44 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import {
   CheckCircle2,
   Clock,
   Mail,
   Play,
   Send,
-  Settings,
   ShieldCheck,
   Sparkles,
+  Wrench,
 } from 'lucide-react';
-import { PortalDialog } from '../components/student-dashboard/PortalUI';
 import { api, messageFrom, send } from './api';
 import type { MaintenanceStatus } from './MaintenanceScreen';
-import { Button, dateTimeLabel, Field, FormError, Input, Status } from './ui';
+import { Button, dateTimeLabel, Field, FormError, Input, Panel, Status } from './ui';
 import './maintenance.css';
+
+interface MaintenanceContextValue {
+  maintenance: MaintenanceStatus | null;
+  onUpdated: (next: MaintenanceStatus) => void;
+  onPreview: () => void;
+  isFullAdmin: boolean;
+}
+
+const MaintenanceContext = createContext<MaintenanceContextValue>({
+  maintenance: null,
+  onUpdated: () => {},
+  onPreview: () => {},
+  isFullAdmin: false,
+});
+
+export function MaintenanceProvider({
+  value,
+  children,
+}: {
+  value: MaintenanceContextValue;
+  children: ReactNode;
+}) {
+  return <MaintenanceContext.Provider value={value}>{children}</MaintenanceContext.Provider>;
+}
+
+export const useMaintenance = () => useContext(MaintenanceContext);
 
 interface AdminMaintenanceData {
   maintenance: MaintenanceStatus & {
@@ -95,103 +120,17 @@ function providerDisplay(provider: string): string {
   return provider || 'Connected mailbox';
 }
 
-export function MaintenanceAdminBar({
-  maintenance,
-  onUpdated,
-  onPreview,
-}: {
-  maintenance: MaintenanceStatus;
-  onUpdated: (next: MaintenanceStatus) => void;
-  onPreview: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!maintenance.enabled) return;
-    const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
-    return () => window.clearInterval(id);
-  }, [maintenance.enabled]);
-
-  const remainingMin = maintenance.enabled && maintenance.expectedEndAt
-    ? Math.max(0, Math.ceil((Date.parse(maintenance.expectedEndAt) - nowMs) / 60_000))
-    : 0;
-
-  return (
-    <>
-      <div
-        className={`pbs-maint-admin-bar ${maintenance.enabled ? 'is-active' : ''}`}
-        role="region"
-        aria-label="Portal maintenance mode controls"
-      >
-        <div className="pbs-maint-admin-bar-left">
-          <span className="pbs-maint-live-dot" aria-hidden="true" />
-          {maintenance.enabled ? (
-            <span>
-              <strong>MAINTENANCE MODE IS ON</strong> · Students see the animated upgrade screen &amp; game
-              {remainingMin > 0 ? ` (~${remainingMin} min remaining)` : ' (ready to complete)'}
-            </span>
-          ) : (
-            <span>
-              <strong>Portal Status:</strong> Website Live · Maintenance Mode OFF
-            </span>
-          )}
-        </div>
-
-        <div className="pbs-maint-admin-bar-actions">
-          <button type="button" className="pbs-maint-bar-btn" onClick={onPreview}>
-            <Play size={13} /> Preview Student Page &amp; Game
-          </button>
-          <button
-            type="button"
-            className={`pbs-maint-bar-btn ${maintenance.enabled ? 'is-primary' : ''}`}
-            onClick={() => setOpen(true)}
-          >
-            {maintenance.enabled ? (
-              <>
-                <CheckCircle2 size={14} /> Complete Maintenance &amp; Email Students
-              </>
-            ) : (
-              <>
-                <Settings size={13} /> Maintenance Mode
-              </>
-            )}
-          </button>
-        </div>
-      </div>
-
-      {open && (
-        <MaintenanceControlDialog
-          initialStatus={maintenance}
-          onClose={() => setOpen(false)}
-          onUpdated={onUpdated}
-          onPreview={() => {
-            setOpen(false);
-            onPreview();
-          }}
-        />
-      )}
-    </>
-  );
-}
-
-function MaintenanceControlDialog({
-  initialStatus,
-  onClose,
-  onUpdated,
-  onPreview,
-}: {
-  initialStatus: MaintenanceStatus;
-  onClose: () => void;
-  onUpdated: (next: MaintenanceStatus) => void;
-  onPreview: () => void;
-}) {
+export function MaintenanceSettingsPage() {
+  const { maintenance: sharedStatus, onUpdated, onPreview } = useMaintenance();
   const [adminData, setAdminData] = useState<AdminMaintenanceData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [title, setTitle] = useState(initialStatus.title);
-  const [message, setMessage] = useState(initialStatus.message);
-  const [durationMinutes, setDurationMinutes] = useState(initialStatus.durationMinutes || 30);
-  const [customEta, setCustomEta] = useState(toLocalDateTimeInput(initialStatus.expectedEndAt));
+  const [title, setTitle] = useState(sharedStatus?.title || 'Upgrading PBS for a Faster Learning Experience');
+  const [message, setMessage] = useState(
+    sharedStatus?.message ||
+      'We are currently performing scheduled improvements on the Pragmatic BIM Solution portal to make your courses, video playback, and student tools faster and smoother. Your progress, enrollments, and certificates remain 100% safe.'
+  );
+  const [durationMinutes, setDurationMinutes] = useState(sharedStatus?.durationMinutes || 30);
+  const [customEta, setCustomEta] = useState(toLocalDateTimeInput(sharedStatus?.expectedEndAt || ''));
   const [useCustomEta, setUseCustomEta] = useState(false);
 
   const [audience, setAudience] = useState<'all_students' | 'enrolled'>('all_students');
@@ -207,7 +146,8 @@ function MaintenanceControlDialog({
   const [notice, setNotice] = useState('');
   const [delivery, setDelivery] = useState<DeliveryResult | null>(null);
 
-  const isEnabled = adminData ? adminData.maintenance.enabled : initialStatus.enabled;
+  const isEnabled = adminData ? adminData.maintenance.enabled : Boolean(sharedStatus?.enabled);
+  const activeExpectedEnd = adminData?.maintenance.expectedEndAt || sharedStatus?.expectedEndAt || '';
 
   async function loadAdminState() {
     setLoading(true);
@@ -254,13 +194,13 @@ function MaintenanceControlDialog({
         },
         'PUT'
       );
-      onUpdated({ ...initialStatus, ...res.maintenance });
+      onUpdated({ ...(sharedStatus || res.maintenance), ...res.maintenance });
       setAdminData((prev) => (prev ? { ...prev, maintenance: res.maintenance } : prev));
       setCustomEta(toLocalDateTimeInput(res.maintenance.expectedEndAt));
       setNotice(
         nextEnabled
-          ? 'Maintenance Mode is now ON. Students see the animated maintenance page, countdown timer, custom message, and mini-game while your Admin workspace stays open.'
-          : 'Maintenance Mode turned OFF. The website is live for all students.'
+          ? 'Maintenance Mode is now ON. Students see the animated maintenance screen, countdown timer, custom message, and BIM Tower mini-game while your Admin workspace stays open.'
+          : 'Maintenance Mode turned OFF. Your website is live for all students.'
       );
     } catch (err) {
       setError(messageFrom(err));
@@ -290,7 +230,7 @@ function MaintenanceControlDialog({
         liveMessage: liveMessage.trim(),
         offset,
       });
-      onUpdated({ ...initialStatus, ...res.maintenance });
+      onUpdated({ ...(sharedStatus || res.maintenance), ...res.maintenance });
       setAdminData((prev) => (prev ? { ...prev, maintenance: res.maintenance } : prev));
       setDelivery(res.delivery);
       if (sendEmail) {
@@ -304,7 +244,6 @@ function MaintenanceControlDialog({
       }
     } catch (err) {
       setError(messageFrom(err));
-      // Refresh status because maintenance mode turns OFF before emailing
       void loadAdminState();
     } finally {
       setBusy(false);
@@ -317,53 +256,72 @@ function MaintenanceControlDialog({
       : adminData?.counts.allStudents ?? 0;
 
   return (
-    <PortalDialog
-      title="Portal Maintenance Mode & Student Live Alerts"
-      className="pbs-dialog-wide"
-      onClose={() => {
-        if (!busy) onClose();
-      }}
-    >
-      <div className="pbs-live-stack">
-        <div className="pbs-inset" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+    <div className="pbs-live-stack">
+      <section className="pbs-branding-intro">
+        <Wrench size={32} />
+        <div>
+          <h2>Website maintenance &amp; live alerts</h2>
+          <p>
+            Pause student access while upgrading PBS with a custom notice, live countdown timer, and the playable BIM Tower Builder mini-game — then notify every student the moment your portal is live again.
+          </p>
+        </div>
+        <span>
+          <ShieldCheck size={16} />
+          {isEnabled ? 'Maintenance active' : 'Website live'}
+        </span>
+      </section>
+
+      <FormError error={error} />
+      {notice && (
+        <p className="pbs-form-status" role="status">
+          {notice}
+        </p>
+      )}
+
+      {/* LIVE PORTAL AVAILABILITY CARD */}
+      <Panel
+        title="Portal availability"
+        action={<Status value={isEnabled ? 'Maintenance ON' : 'Website Live'} />}
+      >
+        <div className="pbs-maint-status-row">
           <div>
-            <strong>Current Portal Status:</strong>{' '}
-            <span className="pbs-muted">
+            <strong>
               {isEnabled
-                ? 'Maintenance Mode is ACTIVE for students & public visitors (Admins stay logged in).'
-                : 'Website is Live & open to all students.'}
-            </span>
+                ? 'Maintenance Mode is currently ON for students and public visitors.'
+                : 'Your PBS website is currently LIVE and open to all students.'}
+            </strong>
+            <p className="pbs-muted" style={{ margin: '6px 0 0' }}>
+              {isEnabled && activeExpectedEnd
+                ? `Expected completion: ${dateTimeLabel(activeExpectedEnd)}. Administrators stay signed in with full access, and public certificate verification links stay online.`
+                : 'Administrators are never locked out during maintenance, and public certificate verification links (/verify/certificate/...) remain accessible.'}
+            </p>
           </div>
           <div className="pbs-actions">
-            <Status value={isEnabled ? 'Maintenance ON' : 'Website Live'} />
             <Button quiet disabled={busy} onClick={onPreview}>
-              <Play size={14} /> Preview Student Page &amp; Game
+              <Play size={15} /> Preview student page &amp; game
             </Button>
+            {isEnabled ? (
+              <Button quiet disabled={busy} onClick={() => void saveMaintenance(false)}>
+                Turn OFF (No email)
+              </Button>
+            ) : (
+              <Button disabled={busy || loading} onClick={() => void saveMaintenance(true, true)}>
+                <ShieldCheck size={15} /> Turn Maintenance ON
+              </Button>
+            )}
           </div>
         </div>
+      </Panel>
 
-        <FormError error={error} />
-        {notice && (
-          <p className="pbs-form-status" role="status">
-            {notice}
-          </p>
-        )}
-
-        {loading && !adminData ? (
-          <p className="pbs-muted" role="status">
-            Loading maintenance settings…
-          </p>
-        ) : (
-          <>
-            {/* SECTION 1: ENABLE / CUSTOMIZE MAINTENANCE MODE */}
-            <form className="pbs-live-form pbs-inset" onSubmit={(e) => void handleFormSubmit(e)}>
-              <div className="pbs-section-top">
-                <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <Clock size={17} color="#176BB7" />
-                  1. Maintenance Mode Settings (Student Screen)
-                </h3>
-              </div>
-
+      {loading && !adminData ? (
+        <p className="pbs-muted" role="status">
+          Loading maintenance settings…
+        </p>
+      ) : (
+        <div className="pbs-maint-settings-grid">
+          {/* LEFT: MAINTENANCE NOTICE & DURATION TIMER */}
+          <Panel title="Student notice & countdown timer">
+            <form className="pbs-live-form" onSubmit={(e) => void handleFormSubmit(e)}>
               <div>
                 <span className="pbs-muted pbs-small" style={{ display: 'block', marginBottom: 6 }}>
                   Quick-fill custom message templates:
@@ -395,11 +353,11 @@ function MaintenanceControlDialog({
               />
 
               <Field
-                label="Custom message to students about this maintenance"
-                note="Explain what you are improving (e.g., video speed, new Revit modules, portal updates)."
+                label="Custom message to students"
+                note="Explain what is being upgraded (e.g., video playback speed, new Revit modules, security updates)."
               >
                 <textarea
-                  rows={3}
+                  rows={4}
                   maxLength={2000}
                   required
                   value={message}
@@ -442,7 +400,7 @@ function MaintenanceControlDialog({
                     }}
                   />
                   <Input
-                    label="Or set exact completion date & time (optional)"
+                    label="Or exact completion date & time (optional)"
                     type="datetime-local"
                     value={customEta}
                     onChange={(e) => {
@@ -453,173 +411,165 @@ function MaintenanceControlDialog({
                 </div>
               </div>
 
-              <div className="pbs-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                <div className="pbs-actions">
-                  <button
-                    type="submit"
-                    className="pbs-button pbs-button-primary"
-                    disabled={busy}
-                  >
-                    <ShieldCheck size={16} />
-                    {busy
-                      ? 'Saving…'
-                      : isEnabled
-                      ? 'Save Updated Notice & Timer'
-                      : 'Turn Maintenance Mode ON'}
-                  </button>
-                  {isEnabled && (
-                    <Button quiet disabled={busy} onClick={() => void saveMaintenance(true, true)}>
-                      <Clock size={15} /> Restart Countdown Timer
-                    </Button>
-                  )}
-                </div>
+              <div className="pbs-actions" style={{ flexWrap: 'wrap' }}>
+                <button
+                  type="submit"
+                  className="pbs-button pbs-button-primary"
+                  disabled={busy}
+                >
+                  <ShieldCheck size={16} />
+                  {busy
+                    ? 'Saving…'
+                    : isEnabled
+                    ? 'Save Updated Notice & Timer'
+                    : 'Save & Turn Maintenance Mode ON'}
+                </button>
                 {isEnabled && (
-                  <Button quiet disabled={busy} onClick={() => void saveMaintenance(false)}>
-                    Turn OFF (No Email)
+                  <Button quiet disabled={busy} onClick={() => void saveMaintenance(true, true)}>
+                    <Clock size={15} /> Restart Countdown Timer
                   </Button>
                 )}
               </div>
             </form>
+          </Panel>
 
-            {/* SECTION 2: MAINTENANCE COMPLETED & EMAIL STUDENTS ("OUR WEBSITE IS LIVE NOW") */}
-            <section className="pbs-maint-complete-card" aria-label="Maintenance completed notification">
-              <div className="pbs-section-top">
-                <h3>
-                  <CheckCircle2 size={18} color="#4ade80" />
-                  2. Maintenance Completed — Notify Students Website is Live
-                </h3>
-                <Status
-                  value={
-                    adminData?.mailReady
-                      ? `Mail Ready · ${providerDisplay(adminData.sender?.provider || '')}`
-                      : 'Connect Mail First'
-                  }
+          {/* RIGHT: MAINTENANCE COMPLETED & WEBSITE LIVE EMAIL BROADCAST */}
+          <section className="pbs-maint-complete-card" aria-label="Maintenance completed notification">
+            <div className="pbs-section-top">
+              <h3>
+                <CheckCircle2 size={18} color="#4ade80" />
+                Maintenance Completed — Email Students
+              </h3>
+              <Status
+                value={
+                  adminData?.mailReady
+                    ? `Mail Ready · ${providerDisplay(adminData.sender?.provider || '')}`
+                    : 'Connect Mail First'
+                }
+              />
+            </div>
+
+            <p className="pbs-muted" style={{ margin: 0 }}>
+              Turns Maintenance Mode <strong>OFF</strong> immediately and sends a &ldquo;Website is Live Now&rdquo; announcement to your students.
+              {adminData?.sender && (
+                <>
+                  {' '}
+                  Sending from <strong>{adminData.sender.email}</strong> ({providerDisplay(adminData.sender.provider)}).
+                </>
+              )}
+            </p>
+
+            <Field label="Student audience">
+              <select
+                value={audience}
+                onChange={(e) => setAudience(e.target.value as 'all_students' | 'enrolled')}
+              >
+                <option value="all_students">
+                  All active students ({adminData?.counts.allStudents ?? 0})
+                </option>
+                <option value="enrolled">
+                  Approved enrolled students only ({adminData?.counts.enrolledStudents ?? 0})
+                </option>
+              </select>
+            </Field>
+
+            <Input
+              label="Email subject"
+              value={liveSubject}
+              maxLength={160}
+              onChange={(e) => setLiveSubject(e.target.value)}
+            />
+
+            <Field label='Custom "Website is Live Now" message'>
+              <textarea
+                rows={4}
+                maxLength={2500}
+                value={liveMessage}
+                onChange={(e) => setLiveMessage(e.target.value)}
+              />
+            </Field>
+
+            <div className="pbs-live-stack" style={{ gap: 8 }}>
+              <label className="pbs-check">
+                <input
+                  type="checkbox"
+                  checked={sendEmail}
+                  disabled={!adminData?.mailReady}
+                  onChange={(e) => setSendEmail(e.target.checked)}
                 />
-              </div>
+                <span>
+                  <Mail size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+                  Email &ldquo;Our Website is Live Now&rdquo; to {targetCount}{' '}
+                  {targetCount === 1 ? 'student' : 'students'}
+                </span>
+              </label>
 
-              <p className="pbs-muted" style={{ margin: 0 }}>
-                Turns Maintenance Mode <strong>OFF</strong> immediately and emails your students announcing that the Pragmatic BIM Solution portal is live again.
-                {adminData?.sender && (
-                  <>
-                    {' '}
-                    Sending from <strong>{adminData.sender.email}</strong> ({providerDisplay(adminData.sender.provider)}).
-                  </>
-                )}
+              <label className="pbs-check">
+                <input
+                  type="checkbox"
+                  checked={sendNotification}
+                  onChange={(e) => setSendNotification(e.target.checked)}
+                />
+                <span>Also post in-app &ldquo;PBS Portal is Live Now!&rdquo; notification</span>
+              </label>
+            </div>
+
+            {!adminData?.mailReady && (
+              <p className="pbs-muted pbs-small" style={{ margin: 0, color: '#fde68a' }}>
+                Connect a company mailbox in <strong>OneDrive &amp; email</strong> (Gmail, Titan SMTP, or Microsoft 365) to email students.
               </p>
+            )}
 
-              <div className="pbs-form-grid">
-                <Field label="Student audience">
-                  <select
-                    value={audience}
-                    onChange={(e) => setAudience(e.target.value as 'all_students' | 'enrolled')}
-                  >
-                    <option value="all_students">
-                      All active students ({adminData?.counts.allStudents ?? 0})
-                    </option>
-                    <option value="enrolled">
-                      Approved enrolled students only ({adminData?.counts.enrolledStudents ?? 0})
-                    </option>
-                  </select>
-                </Field>
-                <Input
-                  label="Email subject"
-                  value={liveSubject}
-                  maxLength={160}
-                  onChange={(e) => setLiveSubject(e.target.value)}
-                />
+            {delivery && (
+              <div className="pbs-maint-delivery-box" role="status">
+                <strong>Delivery Summary:</strong> {delivery.sent} accepted · {delivery.failed} failed ·{' '}
+                {delivery.remaining} remaining (out of {delivery.total} students)
+                {delivery.senderEmail ? ` via ${delivery.senderEmail}` : ''}.
+                {delivery.error && <div style={{ marginTop: 4, color: '#fecaca' }}>Last error: {delivery.error}</div>}
               </div>
+            )}
 
-              <Field label='Custom "Website is Live Now" message to students'>
-                <textarea
-                  rows={3}
-                  maxLength={2500}
-                  value={liveMessage}
-                  onChange={(e) => setLiveMessage(e.target.value)}
-                />
-              </Field>
+            {adminData?.maintenance.lastNotification && !delivery && (
+              <p className="pbs-muted pbs-small" style={{ margin: 0 }}>
+                Last &ldquo;Website Live&rdquo; broadcast: {dateTimeLabel(adminData.maintenance.lastNotification.sentAt)} ·{' '}
+                {adminData.maintenance.lastNotification.sent}/{adminData.maintenance.lastNotification.total} accepted via{' '}
+                {adminData.maintenance.lastNotification.senderEmail}
+              </p>
+            )}
 
-              <div className="pbs-live-stack" style={{ gap: 8 }}>
-                <label className="pbs-check">
-                  <input
-                    type="checkbox"
-                    checked={sendEmail}
-                    disabled={!adminData?.mailReady}
-                    onChange={(e) => setSendEmail(e.target.checked)}
-                  />
-                  <span>
-                    <Mail size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />
-                    Send &ldquo;Our Website is Live Now&rdquo; email to {targetCount}{' '}
-                    {targetCount === 1 ? 'student' : 'students'}
-                  </span>
-                </label>
+            <div className="pbs-actions" style={{ flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="pbs-maint-bar-btn is-primary"
+                style={{ padding: '10px 18px', fontSize: 13.5 }}
+                disabled={busy}
+                onClick={() => void completeAndNotify(0)}
+              >
+                <Send size={15} />
+                {busy
+                  ? 'Completing & Sending…'
+                  : isEnabled
+                  ? sendEmail
+                    ? `Maintenance Completed & Email ${targetCount} Students`
+                    : 'Mark Maintenance Completed (Go Live)'
+                  : `Send "Website is Live Now" Email to ${targetCount} Students`}
+              </button>
 
-                <label className="pbs-check">
-                  <input
-                    type="checkbox"
-                    checked={sendNotification}
-                    onChange={(e) => setSendNotification(e.target.checked)}
-                  />
-                  <span>Also post in-app &ldquo;PBS Portal is Live Now!&rdquo; notification</span>
-                </label>
-              </div>
-
-              {!adminData?.mailReady && (
-                <p className="pbs-muted pbs-small" style={{ margin: 0, color: '#fde68a' }}>
-                  Connect a company mailbox in <strong>OneDrive &amp; email</strong> (Gmail, Titan SMTP, or Microsoft 365) to send live emails to students.
-                </p>
-              )}
-
-              {delivery && (
-                <div className="pbs-maint-delivery-box" role="status">
-                  <strong>Delivery Summary:</strong> {delivery.sent} accepted · {delivery.failed} failed ·{' '}
-                  {delivery.remaining} remaining (out of {delivery.total} students)
-                  {delivery.senderEmail ? ` via ${delivery.senderEmail}` : ''}.
-                  {delivery.error && <div style={{ marginTop: 4, color: '#fecaca' }}>Last error: {delivery.error}</div>}
-                </div>
-              )}
-
-              {adminData?.maintenance.lastNotification && !delivery && (
-                <p className="pbs-muted pbs-small" style={{ margin: 0 }}>
-                  Last &ldquo;Website Live&rdquo; broadcast: {dateTimeLabel(adminData.maintenance.lastNotification.sentAt)} ·{' '}
-                  {adminData.maintenance.lastNotification.sent}/{adminData.maintenance.lastNotification.total} accepted via{' '}
-                  {adminData.maintenance.lastNotification.senderEmail}
-                </p>
-              )}
-
-              <div className="pbs-actions" style={{ flexWrap: 'wrap' }}>
+              {delivery && delivery.remaining > 0 && (
                 <button
                   type="button"
-                  className="pbs-maint-bar-btn is-primary"
-                  style={{ padding: '10px 18px', fontSize: 13.5 }}
+                  className="pbs-maint-bar-btn"
+                  style={{ padding: '10px 16px', fontSize: 13 }}
                   disabled={busy}
-                  onClick={() => void completeAndNotify(0)}
+                  onClick={() => void completeAndNotify(delivery.nextOffset)}
                 >
-                  <Send size={15} />
-                  {busy
-                    ? 'Completing & Sending…'
-                    : isEnabled
-                    ? sendEmail
-                      ? `Maintenance Completed & Email ${targetCount} Students`
-                      : 'Mark Maintenance Completed (Go Live)'
-                    : `Send "Website is Live Now" Email to ${targetCount} Students`}
+                  <Send size={14} /> Send Remaining {delivery.remaining} Emails
                 </button>
-
-                {delivery && delivery.remaining > 0 && (
-                  <button
-                    type="button"
-                    className="pbs-maint-bar-btn"
-                    style={{ padding: '10px 16px', fontSize: 13 }}
-                    disabled={busy}
-                    onClick={() => void completeAndNotify(delivery.nextOffset)}
-                  >
-                    <Send size={14} /> Send Remaining {delivery.remaining} Emails
-                  </button>
-                )}
-              </div>
-            </section>
-          </>
-        )}
-      </div>
-    </PortalDialog>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+    </div>
   );
 }
