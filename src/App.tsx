@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { PortalBrand } from './components/student-dashboard/PortalUI';
 import { PasswordForm } from './live/AccountForms';
 import { api, messageFrom, send } from './live/api';
@@ -8,6 +8,8 @@ import { Button, FormError } from './live/ui';
 import { PublicCertificate } from './live/Certificates';
 import { clearPhoneNotifications, PublicMobileApp } from './live/MobileApp';
 import { AlwaysOnNotificationKeeper } from './live/Helpdesk';
+import { MaintenanceScreen, type MaintenanceStatus } from './live/MaintenanceScreen';
+import { MaintenanceAdminBar } from './live/MaintenanceAdmin';
 
 const PublicExplore = lazy(() => import('./live/Explore').then(module => ({ default: module.PublicExplore })));
 const PublicPortfolio = lazy(() => import('./live/PublicPortfolio').then(module => ({ default: module.PublicPortfolioPage })));
@@ -54,11 +56,19 @@ function portfolioId() {
   try { return id ? decodeURIComponent(id) : ''; } catch { return ''; }
 }
 
-function Portal() {
+function Portal({
+  maintenance,
+  onMaintenanceUpdated,
+}: {
+  maintenance: MaintenanceStatus | null;
+  onMaintenanceUpdated: (next: MaintenanceStatus) => void;
+}) {
   const [account, setAccount] = useState<SessionAccount | null>();
   const [activeRole, setActiveRole] = useState<PortalRole>('student');
   const [error, setError] = useState('');
   const [passwordOpen, setPasswordOpen] = useState(true);
+  const [adminLoginOpen, setAdminLoginOpen] = useState(false);
+  const [previewMaintenance, setPreviewMaintenance] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -85,20 +95,42 @@ function Portal() {
       setError('');
       setAccount(null);
       setPasswordOpen(true);
+      setPreviewMaintenance(false);
     } catch (problem) {
       setError(messageFrom(problem));
     }
   }
 
   if (account === undefined) return <p className="pbs-route-loading" role="status">Opening PBS…</p>;
+
+  const isMaintenanceActive = Boolean(maintenance?.enabled);
+
   if (!account) {
+    if (isMaintenanceActive && maintenance && !adminLoginOpen) {
+      return (
+        <MaintenanceScreen
+          status={maintenance}
+          onAdminLogin={() => setAdminLoginOpen(true)}
+          onLiveAgain={onMaintenanceUpdated}
+        />
+      );
+    }
     return (
       <>
+        {isMaintenanceActive && (
+          <div className="pbs-maint-admin-signin-bar" role="region" aria-label="Maintenance mode administrator sign-in">
+            <span>Maintenance Mode is currently active — sign in with your Administrator account to manage or complete maintenance.</span>
+            <button type="button" className="pbs-maint-bar-btn" onClick={() => setAdminLoginOpen(false)}>
+              Back to Maintenance Screen
+            </button>
+          </div>
+        )}
         {error && <div className="pbs-site-error"><FormError error={error} /></div>}
         <SignIn onSignedIn={(updated, tab) => {
           setError('');
           const nextAccount = updated as SessionAccount;
           setAccount(nextAccount);
+          setAdminLoginOpen(false);
           const nextRole = initialRoleFor(nextAccount, tab);
           setActiveRole(nextRole);
           try { sessionStorage.setItem('pbs_active_workspace', nextRole); } catch { /* ignore */ }
@@ -106,6 +138,31 @@ function Portal() {
       </>
     );
   }
+
+  const roles = resolveRoles(account);
+  const isFullAdmin = roles.includes('admin');
+
+  if (isMaintenanceActive && maintenance && !isFullAdmin) {
+    return (
+      <MaintenanceScreen
+        status={maintenance}
+        signedInNonAdmin
+        onSignOut={() => void signOut()}
+        onLiveAgain={onMaintenanceUpdated}
+      />
+    );
+  }
+
+  if (isFullAdmin && previewMaintenance && maintenance) {
+    return (
+      <MaintenanceScreen
+        status={maintenance}
+        preview
+        onExitPreview={() => setPreviewMaintenance(false)}
+      />
+    );
+  }
+
   if (account.mustChangePassword) return <main className="pbs-public-paper">
     <PortalBrand />
     <h1>Set your password</h1>
@@ -115,7 +172,6 @@ function Portal() {
     {passwordOpen && <PasswordForm account={account} onClose={() => setPasswordOpen(false)} onSaved={setAccount} />}
   </main>;
 
-  const roles = resolveRoles(account);
   const currentRole: PortalRole = roles.includes(activeRole) ? activeRole : roles[0];
 
   function renderWorkspace() {
@@ -134,6 +190,13 @@ function Portal() {
 
   return <>
     <AlwaysOnNotificationKeeper />
+    {isFullAdmin && maintenance && (
+      <MaintenanceAdminBar
+        maintenance={maintenance}
+        onUpdated={onMaintenanceUpdated}
+        onPreview={() => setPreviewMaintenance(true)}
+      />
+    )}
     {roles.length > 1 && (
       <div className="pbs-role-switcher-bar" role="region" aria-label="Switch workspace">
         <span className="pbs-role-switcher-label">Switch workspace:</span>
@@ -160,15 +223,53 @@ function Portal() {
 }
 
 export default function App() {
+  const [maintenance, setMaintenance] = useState<MaintenanceStatus | null>(null);
+
+  const fetchMaintenance = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const status = await api<MaintenanceStatus>('/maintenance/status', signal ? { signal } : undefined);
+      setMaintenance(status);
+    } catch {
+      /* keep portal accessible if status check fails */
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchMaintenance(controller.signal);
+    const poll = () => {
+      if (document.visibilityState === 'visible') void fetchMaintenance();
+    };
+    const timer = window.setInterval(poll, 45_000);
+    window.addEventListener('focus', poll);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      window.removeEventListener('focus', poll);
+    };
+  }, [fetchMaintenance]);
+
   const cleanPath = window.location.pathname.replace(/\/$/, '');
+  const certificateToken = window.location.pathname.match(/^\/verify\/certificate\/([\w-]+)$/)?.[1];
+  if (certificateToken) return <PublicCertificate token={certificateToken} />;
+
+  // Show animated maintenance page on public routes too (unless visitor is a signed-in Admin)
+  if (maintenance?.enabled && !maintenance.isAdmin && (cleanPath === '/app' || cleanPath === '/feedback' || cleanPath === '/share-feedback' || cleanPath === '/explore' || /^\/courses\/[\w-]+\/?$/.test(window.location.pathname) || Boolean(portfolioId()))) {
+    return (
+      <MaintenanceScreen
+        status={maintenance}
+        onAdminLogin={() => window.location.assign('/')}
+        onLiveAgain={setMaintenance}
+      />
+    );
+  }
+
   if (cleanPath === '/app') return <PublicMobileApp />;
   if (cleanPath === '/feedback' || cleanPath === '/share-feedback') {
     return <Suspense fallback={<p className="pbs-route-loading" role="status">Opening feedback form…</p>}><PublicStudentFeedbackPage /></Suspense>;
   }
   const courseId = window.location.pathname.match(/^\/courses\/([\w-]+)\/?$/)?.[1];
   if (courseId || cleanPath === '/explore') return <Suspense fallback={<p className="pbs-route-loading" role="status">Opening courses…</p>}><PublicExplore courseId={courseId} /></Suspense>;
-  const certificateToken = window.location.pathname.match(/^\/verify\/certificate\/([\w-]+)$/)?.[1];
-  if (certificateToken) return <PublicCertificate token={certificateToken} />;
   const id = portfolioId();
-  return id ? <Suspense fallback={<p className="pbs-route-loading" role="status">Opening portfolio…</p>}><PublicPortfolio id={id} /></Suspense> : <Portal />;
+  return id ? <Suspense fallback={<p className="pbs-route-loading" role="status">Opening portfolio…</p>}><PublicPortfolio id={id} /></Suspense> : <Portal maintenance={maintenance} onMaintenanceUpdated={setMaintenance} />;
 }

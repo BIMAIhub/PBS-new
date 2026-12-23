@@ -1,0 +1,898 @@
+/* PBS Maintenance Mode — Luxury Blueprint Animations, Mini-Game & Admin Control Bar */
+
+@keyframes pbs-maint-grid-drift {
+  0% { background-position: 0 0, 0 0; }
+  100% { background-position: 48px 48px, 48px 48px; }
+}
+
+@keyframes pbs-maint-spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes pbs-maint-spin-rev {
+  0% { transform: rotate(360deg); }
+  100% { transform: rotate(0deg); }
+}
+
+@keyframes pbs-maint-float {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(-9px) rotate(1.5deg); }
+}
+
+@keyframes pbs-maint-pulse-ring {
+  0% { transform: scale(0.92); opacity: 0.7; }
+  50% { transform: scale(1.08); opacity: 0.25; }
+  100% { transform: scale(0.92); opacity: 0.7; }
+}
+
+@keyframes pbs-maint-shimmer {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+@keyframes pbs-maint-scan {
+  0% { transform: translateY(-120%); opacity: 0; }
+  18% { opacity: 0.85; }
+  82% { opacity: 0.85; }
+  100% { transform: translateY(520%); opacity: 0; }
+}
+
+@keyframes pbs-maint-orb-drift {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(26px, -20px, 0) scale(1.08); }
+}
+
+@keyframes pbs-maint-dot-blink {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.75); }
+}
+
+@keyframes pbs-maint-pop {
+  0% { opacity: 0; transform: translateY(8px) scale(0.95); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* ============================================================================
+   ADMIN TOP MAINTENANCE CONTROL BAR
+   ============================================================================ */
+.pbs-maint-admin-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 7px 18px;
+  background: linear-gradient(90deg, #071726 0%, #0d253d 100%);
+  border-bottom: 1px solid rgb(212 169 77 / 0.35);
+  color: #e4eef7;
+  font-size: 12.5px;
+}
+
+.pbs-maint-admin-bar.is-active {
+  background: linear-gradient(90deg, #4b3207 0%, #835a12 45%, #3b2706 100%);
+  border-bottom: 2px solid #f4d58d;
+  color: #fff9eb;
+}
+
+.pbs-maint-admin-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pbs-maint-live-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #4ade80;
+  box-shadow: 0 0 8px #4ade80;
+  flex-shrink: 0;
+}
+
+.pbs-maint-admin-bar.is-active .pbs-maint-live-dot {
+  background: #fde047;
+  box-shadow: 0 0 12px #fde047;
+  animation: pbs-maint-dot-blink 1.2s ease-in-out infinite;
+}
+
+.pbs-maint-admin-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pbs-maint-bar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgb(212 169 77 / 0.55);
+  background: rgb(255 255 255 / 0.08);
+  color: #f6e3b4;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 140ms ease, transform 140ms ease, border-color 140ms ease;
+}
+
+.pbs-maint-bar-btn:hover {
+  background: rgb(255 255 255 / 0.17);
+  border-color: #f4d58d;
+  transform: translateY(-1px);
+}
+
+.pbs-maint-bar-btn.is-primary {
+  background: #d4a94d;
+  border-color: #f5da8d;
+  color: #081829;
+  font-weight: 800;
+}
+
+.pbs-maint-bar-btn.is-primary:hover {
+  background: #e6bf69;
+}
+
+/* ============================================================================
+   ADMIN MAINTENANCE MODAL CONTROLS
+   ============================================================================ */
+.pbs-maint-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.pbs-maint-preset-btn {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #c5d4e2;
+  background: #f4f7fa;
+  color: #102a46;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+
+.pbs-maint-preset-btn:hover {
+  border-color: #176bb7;
+  background: #e8f2fc;
+}
+
+.pbs-maint-preset-btn.is-selected {
+  background: #0a2845;
+  border-color: #d4a94d;
+  color: #f5da8d;
+}
+
+.pbs-maint-complete-card {
+  display: grid;
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, #07192b 0%, #103254 100%);
+  border: 1.5px solid #d4a94d;
+  color: #f4f7fa;
+}
+
+.pbs-maint-complete-card h3 {
+  margin: 0;
+  font-size: 16px;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pbs-maint-complete-card .pbs-muted,
+.pbs-maint-complete-card .pbs-live-field span,
+.pbs-maint-complete-card .pbs-check {
+  color: #d6e4f0;
+}
+
+.pbs-maint-complete-card input[type='text'],
+.pbs-maint-complete-card select,
+.pbs-maint-complete-card textarea {
+  background: rgb(255 255 255 / 0.96);
+  color: #0b2238;
+}
+
+.pbs-maint-delivery-box {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgb(74 222 128 / 0.14);
+  border: 1px solid rgb(74 222 128 / 0.45);
+  color: #dcfce7;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* ============================================================================
+   STUDENT / PUBLIC ANIMATED MAINTENANCE EXPERIENCE
+   ============================================================================ */
+.pbs-maint-page {
+  position: relative;
+  min-height: 100svh;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(ellipse at 12% 14%, rgb(23 107 183 / 0.34), transparent 52%),
+    radial-gradient(ellipse at 88% 82%, rgb(212 169 77 / 0.2), transparent 50%),
+    linear-gradient(155deg, #05111e 0%, #092038 52%, #071728 100%);
+  color: #f4f7fa;
+  font-family: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif;
+}
+
+.pbs-maint-blueprint-bg {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgb(96 165 250 / 0.065) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(96 165 250 / 0.065) 1px, transparent 1px);
+  background-size: 48px 48px;
+  animation: pbs-maint-grid-drift 28s linear infinite;
+  z-index: 0;
+}
+
+.pbs-maint-glow-orb {
+  position: fixed;
+  border-radius: 50%;
+  filter: blur(70px);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.pbs-maint-glow-orb.orb-a {
+  width: 360px;
+  height: 360px;
+  top: -110px;
+  right: -90px;
+  background: rgb(23 107 183 / 0.28);
+  animation: pbs-maint-orb-drift 14s ease-in-out infinite;
+}
+
+.pbs-maint-glow-orb.orb-b {
+  width: 320px;
+  height: 320px;
+  bottom: -100px;
+  left: -80px;
+  background: rgb(212 169 77 / 0.18);
+  animation: pbs-maint-orb-drift 18s ease-in-out infinite reverse;
+}
+
+.pbs-maint-preview-banner {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 20px;
+  background: linear-gradient(90deg, #b4831f, #d4a94d, #b4831f);
+  color: #071728;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+}
+
+.pbs-maint-shell {
+  position: relative;
+  z-index: 1;
+  width: min(1220px, 100%);
+  margin: 0 auto;
+  padding: clamp(18px, 3vw, 34px) clamp(16px, 3.2vw, 32px) 28px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(20px, 3vw, 30px);
+}
+
+.pbs-maint-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.pbs-maint-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pbs-maint-brand img {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid rgb(212 169 77 / 0.55);
+  box-shadow: 0 8px 22px rgb(0 0 0 / 0.35);
+}
+
+.pbs-maint-brand strong {
+  display: block;
+  font-size: 16px;
+  font-weight: 700;
+  color: #ffffff;
+  letter-spacing: -0.01em;
+}
+
+.pbs-maint-brand span {
+  display: block;
+  font-size: 12px;
+  color: #a8c4dc;
+}
+
+.pbs-maint-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgb(212 169 77 / 0.16);
+  border: 1px solid rgb(212 169 77 / 0.65);
+  color: #f6dc96;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.pbs-maint-status-pill.is-live {
+  background: rgb(34 197 94 / 0.2);
+  border-color: #4ade80;
+  color: #bbf7d0;
+}
+
+.pbs-maint-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f5c85b;
+  box-shadow: 0 0 10px #f5c85b;
+  animation: pbs-maint-dot-blink 1.4s ease-in-out infinite;
+}
+
+.pbs-maint-status-pill.is-live .pbs-maint-status-dot {
+  background: #4ade80;
+  box-shadow: 0 0 10px #4ade80;
+}
+
+/* Main 2-Column Stage: Left = Animated Hero + Message + Countdown | Right = Playable Game */
+.pbs-maint-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(320px, 0.88fr);
+  gap: clamp(20px, 3vw, 34px);
+  align-items: start;
+  flex: 1;
+}
+
+.pbs-maint-hero-card {
+  position: relative;
+  display: grid;
+  gap: 20px;
+  padding: clamp(22px, 3vw, 32px);
+  border-radius: 24px;
+  background: linear-gradient(155deg, rgb(12 36 61 / 0.88) 0%, rgb(8 24 41 / 0.92) 100%);
+  border: 1px solid rgb(212 169 77 / 0.42);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.45), inset 0 1px 0 rgb(255 255 255 / 0.08);
+  overflow: hidden;
+  animation: pbs-maint-pop 450ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.pbs-maint-hero-card::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 3px;
+  background: linear-gradient(90deg, #176bb7, #d4a94d, #f7df99, #176bb7);
+  background-size: 200% 100%;
+  animation: pbs-maint-shimmer 5s linear infinite;
+}
+
+/* Custom Animated 3D BIM Orbital Rig */
+.pbs-maint-visual-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  flex-wrap: wrap;
+}
+
+.pbs-maint-orbital {
+  position: relative;
+  width: 118px;
+  height: 118px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.pbs-maint-ring {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.pbs-maint-ring.ring-outer {
+  inset: 0;
+  border: 1.5px dashed rgb(212 169 77 / 0.65);
+  animation: pbs-maint-spin 18s linear infinite;
+}
+
+.pbs-maint-ring.ring-mid {
+  inset: 11px;
+  border: 1.5px solid transparent;
+  border-top-color: #4aa3f5;
+  border-right-color: rgb(212 169 77 / 0.85);
+  animation: pbs-maint-spin-rev 10s linear infinite;
+}
+
+.pbs-maint-ring.ring-pulse {
+  inset: 22px;
+  border: 1px solid rgb(91 177 248 / 0.55);
+  background: radial-gradient(circle, rgb(23 107 183 / 0.35), transparent 72%);
+  animation: pbs-maint-pulse-ring 3.2s ease-in-out infinite;
+}
+
+.pbs-maint-cube-wrap {
+  position: relative;
+  width: 62px;
+  height: 62px;
+  display: grid;
+  place-items: center;
+  animation: pbs-maint-float 3.6s ease-in-out infinite;
+  overflow: hidden;
+  border-radius: 16px;
+}
+
+.pbs-maint-scan-beam {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 10px;
+  background: linear-gradient(180deg, transparent, rgb(244 213 141 / 0.7), transparent);
+  animation: pbs-maint-scan 3.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.pbs-maint-headline-wrap {
+  flex: 1;
+  min-width: 220px;
+}
+
+.pbs-maint-eyebrow {
+  margin: 0 0 6px;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #f0cb75;
+}
+
+.pbs-maint-headline-wrap h1 {
+  margin: 0;
+  font-size: clamp(24px, 3vw, 35px);
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+/* Custom Admin Message Card */
+.pbs-maint-message-box {
+  position: relative;
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: rgb(255 255 255 / 0.06);
+  border: 1px solid rgb(212 169 77 / 0.35);
+  border-left: 4px solid #d4a94d;
+  font-size: 14.5px;
+  line-height: 1.65;
+  color: #e4eff9;
+  white-space: pre-wrap;
+}
+
+.pbs-maint-message-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: #f4d58d;
+}
+
+/* Countdown Timer & Progress */
+.pbs-maint-timer-section {
+  display: grid;
+  gap: 12px;
+}
+
+.pbs-maint-timer-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  font-size: 13px;
+  color: #bed4e8;
+}
+
+.pbs-maint-timer-meta strong {
+  color: #ffffff;
+}
+
+.pbs-maint-countdown-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.pbs-maint-time-tile {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  padding: 14px 10px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgb(23 107 183 / 0.24) 0%, rgb(9 27 46 / 0.72) 100%);
+  border: 1px solid rgb(147 197 253 / 0.28);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1);
+}
+
+.pbs-maint-time-tile strong {
+  font-size: clamp(26px, 3.6vw, 38px);
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+  letter-spacing: -0.02em;
+}
+
+.pbs-maint-time-tile span {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #f0cb75;
+}
+
+.pbs-maint-progress-track {
+  position: relative;
+  height: 9px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.1);
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 0.08);
+}
+
+.pbs-maint-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #176bb7 0%, #3b9ef0 45%, #d4a94d 85%, #f7df99 100%);
+  background-size: 200% 100%;
+  animation: pbs-maint-shimmer 3.2s linear infinite;
+  transition: width 700ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pbs-maint-reassurance {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  padding-top: 6px;
+  border-top: 1px solid rgb(255 255 255 / 0.1);
+  font-size: 12.5px;
+  color: #b7cee3;
+}
+
+.pbs-maint-reassurance span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pbs-maint-reassurance svg {
+  color: #d4a94d;
+  flex-shrink: 0;
+}
+
+.pbs-maint-live-card {
+  display: grid;
+  gap: 12px;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgb(22 163 74 / 0.25), rgb(16 74 44 / 0.45));
+  border: 1.5px solid #4ade80;
+  animation: pbs-maint-pop 350ms ease both;
+}
+
+.pbs-maint-live-card h2 {
+  margin: 0;
+  font-size: 20px;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pbs-maint-live-card p {
+  margin: 0;
+  font-size: 13.5px;
+  color: #dcfce7;
+}
+
+/* ============================================================================
+   INTERACTIVE MINI-GAME: BIM TOWER BUILDER
+   ============================================================================ */
+.pbs-maint-game-card {
+  display: grid;
+  gap: 14px;
+  padding: 20px;
+  border-radius: 24px;
+  background: linear-gradient(160deg, rgb(10 31 54 / 0.9) 0%, rgb(6 19 33 / 0.95) 100%);
+  border: 1px solid rgb(91 177 248 / 0.38);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.45);
+  animation: pbs-maint-pop 560ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.pbs-maint-game-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pbs-maint-game-head h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pbs-maint-game-head p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #a9c5de;
+}
+
+.pbs-maint-game-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pbs-maint-game-stat {
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.06);
+  border: 1px solid rgb(255 255 255 / 0.08);
+  text-align: center;
+}
+
+.pbs-maint-game-stat small {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #9ec0dc;
+}
+
+.pbs-maint-game-stat strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 18px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+}
+
+.pbs-maint-game-stat.is-gold strong {
+  color: #f4d58d;
+}
+
+.pbs-maint-canvas-frame {
+  position: relative;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1.5px solid rgb(212 169 77 / 0.45);
+  background: #061322;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+}
+
+.pbs-maint-canvas-frame canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.pbs-maint-game-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px;
+  text-align: center;
+  background: rgb(5 17 30 / 0.72);
+  backdrop-filter: blur(5px);
+}
+
+.pbs-maint-game-overlay h3 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.pbs-maint-game-overlay p {
+  margin: 0;
+  max-width: 280px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #cde0f1;
+}
+
+.pbs-maint-milestone-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: #bed4e8;
+}
+
+.pbs-maint-milestone-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgb(23 107 183 / 0.25);
+  border: 1px solid rgb(96 165 250 / 0.45);
+  color: #dbeafe;
+  font-weight: 700;
+  font-size: 11.5px;
+}
+
+.pbs-maint-game-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  border: 1px solid #f0cb75;
+  background: linear-gradient(135deg, #176bb7 0%, #104e87 100%);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgb(23 107 183 / 0.35);
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+.pbs-maint-game-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 26px rgb(23 107 183 / 0.45);
+}
+
+.pbs-maint-game-btn:active {
+  transform: scale(0.985);
+}
+
+.pbs-maint-game-btn.is-gold {
+  background: linear-gradient(135deg, #e2b859 0%, #c8972e 100%);
+  color: #081829;
+  border-color: #f8e2a6;
+}
+
+/* Footer */
+.pbs-maint-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+  padding-top: 14px;
+  border-top: 1px solid rgb(255 255 255 / 0.12);
+  font-size: 12.5px;
+  color: #9cb8d1;
+}
+
+.pbs-maint-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+
+.pbs-maint-footer a,
+.pbs-maint-footer button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: 0;
+  padding: 4px 0;
+  color: #d7e7f5;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.pbs-maint-footer a:hover,
+.pbs-maint-footer button:hover {
+  color: #f4d58d;
+}
+
+/* Admin Sign-In Strip when Maintenance is Active */
+.pbs-maint-admin-signin-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 18px;
+  background: #0a223a;
+  border-bottom: 2px solid #d4a94d;
+  color: #f4f7fa;
+  font-size: 13px;
+}
+
+@media (max-width: 920px) {
+  .pbs-maint-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 540px) {
+  .pbs-maint-orbital {
+    width: 92px;
+    height: 92px;
+  }
+  .pbs-maint-countdown-grid {
+    gap: 8px;
+  }
+  .pbs-maint-time-tile {
+    padding: 11px 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pbs-maint-blueprint-bg,
+  .pbs-maint-glow-orb,
+  .pbs-maint-ring,
+  .pbs-maint-cube-wrap,
+  .pbs-maint-scan-beam,
+  .pbs-maint-status-dot,
+  .pbs-maint-hero-card,
+  .pbs-maint-hero-card::after,
+  .pbs-maint-game-card,
+  .pbs-maint-progress-fill,
+  .pbs-maint-live-dot {
+    animation: none !important;
+  }
+}
