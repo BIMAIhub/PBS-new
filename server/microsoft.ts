@@ -105,8 +105,7 @@ async function client(db: Database, adminId?: string, purpose: MicrosoftPurpose 
   return (await clientWithCache(db, adminId, purpose)).app;
 }
 
-async function acquireTokenOnce(db: Database, adminId: string, purpose: MicrosoftPurpose) {
-  const { app, sealedCache } = await clientWithCache(db, adminId, purpose);
+async function acquireTokenFromClient(db: Database, adminId: string, purpose: MicrosoftPurpose, app: ConfidentialClientApplication, sealedCache: string) {
   const account = (await app.getTokenCache().getAllAccounts())[0];
   if (!account) throw conflict('Reconnect your Microsoft account.');
   const result = await app.acquireTokenSilent({ scopes: scopesFor(purpose), account });
@@ -128,16 +127,15 @@ async function accessToken(db: Database, adminId: string, purpose: MicrosoftPurp
   const active = inflight.get(key);
   if (active) return active;
   const work = (async () => {
-    const row = await db.prepare(`SELECT token_cache FROM ${connectionTable(purpose)} WHERE admin_id = ?`).get(adminId);
-    if (!row) throw conflict(purpose === 'mail' ? 'Connect your Microsoft mailing account first.' : 'Connect the Microsoft account that owns this course folder.');
-    const initialCache = String(row.token_cache);
+    const first = await clientWithCache(db, adminId, purpose);
     try {
-      return await acquireTokenOnce(db, adminId, purpose);
+      return await acquireTokenFromClient(db, adminId, purpose, first.app, first.sealedCache);
     } catch (error) {
       if (error instanceof RequestError) throw error;
       const latest = await db.prepare(`SELECT token_cache FROM ${connectionTable(purpose)} WHERE admin_id = ?`).get(adminId);
-      if (latest && String(latest.token_cache) !== initialCache) {
-        try { return await acquireTokenOnce(db, adminId, purpose); }
+      if (latest && String(latest.token_cache) !== first.sealedCache) {
+        const refreshed = await clientWithCache(db, adminId, purpose);
+        try { return await acquireTokenFromClient(db, adminId, purpose, refreshed.app, refreshed.sealedCache); }
         catch (retryError) {
           if (retryError instanceof RequestError) throw retryError;
           logMsalFailure('acquireTokenSilent(retry)', purpose, retryError);
