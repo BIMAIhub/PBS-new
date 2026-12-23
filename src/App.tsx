@@ -9,7 +9,7 @@ import { PublicCertificate } from './live/Certificates';
 import { clearPhoneNotifications, PublicMobileApp } from './live/MobileApp';
 import { AlwaysOnNotificationKeeper } from './live/Helpdesk';
 import { MaintenanceScreen, type MaintenanceStatus } from './live/MaintenanceScreen';
-import { MaintenanceAdminBar } from './live/MaintenanceAdmin';
+import { MaintenanceProvider } from './live/MaintenanceAdmin';
 
 const PublicExplore = lazy(() => import('./live/Explore').then(module => ({ default: module.PublicExplore })));
 const PublicPortfolio = lazy(() => import('./live/PublicPortfolio').then(module => ({ default: module.PublicPortfolioPage })));
@@ -153,16 +153,6 @@ function Portal({
     );
   }
 
-  if (isFullAdmin && previewMaintenance && maintenance) {
-    return (
-      <MaintenanceScreen
-        status={maintenance}
-        preview
-        onExitPreview={() => setPreviewMaintenance(false)}
-      />
-    );
-  }
-
   if (account.mustChangePassword) return <main className="pbs-public-paper">
     <PortalBrand />
     <h1>Set your password</h1>
@@ -188,38 +178,54 @@ function Portal({
     return <AdminWorkspace account={account} onAccount={setAccount} onSignOut={() => void signOut()} />;
   }
 
-  return <>
-    <AlwaysOnNotificationKeeper />
-    {isFullAdmin && maintenance && (
-      <MaintenanceAdminBar
-        maintenance={maintenance}
-        onUpdated={onMaintenanceUpdated}
-        onPreview={() => setPreviewMaintenance(true)}
-      />
-    )}
-    {roles.length > 1 && (
-      <div className="pbs-role-switcher-bar" role="region" aria-label="Switch workspace">
-        <span className="pbs-role-switcher-label">Switch workspace:</span>
-        <div className="pbs-role-switcher-buttons">
-          {roles.map((r) => (
-            <button
-              key={r}
-              type="button"
-              className="pbs-role-switcher-btn"
-              aria-pressed={currentRole === r}
-              onClick={() => selectWorkspace(r)}
-            >
-              {WORKSPACE_LABELS[r]}
-            </button>
-          ))}
-        </div>
+  const showingPreview = Boolean(isFullAdmin && previewMaintenance && maintenance);
+
+  return (
+    <MaintenanceProvider
+      value={{
+        maintenance,
+        onUpdated: onMaintenanceUpdated,
+        onPreview: () => setPreviewMaintenance(true),
+        isFullAdmin,
+      }}
+    >
+      <div style={showingPreview ? { display: 'none' } : undefined}>
+        <AlwaysOnNotificationKeeper />
+        {roles.length > 1 && (
+          <div className="pbs-role-switcher-bar" role="region" aria-label="Switch workspace">
+            <span className="pbs-role-switcher-label">Switch workspace:</span>
+            <div className="pbs-role-switcher-buttons">
+              {roles.map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  className="pbs-role-switcher-btn"
+                  aria-pressed={currentRole === r}
+                  onClick={() => selectWorkspace(r)}
+                >
+                  {WORKSPACE_LABELS[r]}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {error && <div className="pbs-site-error"><FormError error={error} /></div>}
+        <Suspense fallback={<p className="pbs-route-loading" role="status">Loading workspace…</p>}>
+          {renderWorkspace()}
+        </Suspense>
       </div>
-    )}
-    {error && <div className="pbs-site-error"><FormError error={error} /></div>}
-    <Suspense fallback={<p className="pbs-route-loading" role="status">Loading workspace…</p>}>
-      {renderWorkspace()}
-    </Suspense>
-  </>;
+
+      {showingPreview && maintenance && (
+        <div className="pbs-maint-preview-overlay">
+          <MaintenanceScreen
+            status={maintenance}
+            preview
+            onExitPreview={() => setPreviewMaintenance(false)}
+          />
+        </div>
+      )}
+    </MaintenanceProvider>
+  );
 }
 
 export default function App() {

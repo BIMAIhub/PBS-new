@@ -1,4 +1,4 @@
-/* PBS Maintenance Mode — Luxury Blueprint Animations, Mini-Game & Admin Control Bar */
+/* PBS Maintenance Mode — Luxury Blueprint Animations, Mini-Game & Settings Page */
 
 @keyframes pbs-maint-grid-drift {
   0% { background-position: 0 0, 0 0; }
@@ -54,61 +54,48 @@
 }
 
 /* ============================================================================
-   ADMIN TOP MAINTENANCE CONTROL BAR
+   SIDEBAR BADGE & ADMIN MAINTENANCE SETTINGS PAGE
    ============================================================================ */
-.pbs-maint-admin-bar {
+.pbs-nav-maint-badge {
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #d4a94d;
+  color: #071728;
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  line-height: 1.4;
+}
+
+.pbs-maint-status-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 14px;
-  padding: 7px 18px;
-  background: linear-gradient(90deg, #071726 0%, #0d253d 100%);
-  border-bottom: 1px solid rgb(212 169 77 / 0.35);
-  color: #e4eef7;
-  font-size: 12.5px;
+  gap: 14px 20px;
 }
 
-.pbs-maint-admin-bar.is-active {
-  background: linear-gradient(90deg, #4b3207 0%, #835a12 45%, #3b2706 100%);
-  border-bottom: 2px solid #f4d58d;
-  color: #fff9eb;
+.pbs-maint-settings-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr);
+  gap: 24px;
+  align-items: start;
 }
 
-.pbs-maint-admin-bar-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.pbs-maint-live-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #4ade80;
-  box-shadow: 0 0 8px #4ade80;
-  flex-shrink: 0;
-}
-
-.pbs-maint-admin-bar.is-active .pbs-maint-live-dot {
-  background: #fde047;
-  box-shadow: 0 0 12px #fde047;
-  animation: pbs-maint-dot-blink 1.2s ease-in-out infinite;
-}
-
-.pbs-maint-admin-bar-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+.pbs-maint-preview-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  overflow-y: auto;
 }
 
 .pbs-maint-bar-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 12px;
+  padding: 6px 13px;
   border-radius: 999px;
   border: 1px solid rgb(212 169 77 / 0.55);
   background: rgb(255 255 255 / 0.08);
@@ -136,9 +123,6 @@
   background: #e6bf69;
 }
 
-/* ============================================================================
-   ADMIN MAINTENANCE MODAL CONTROLS
-   ============================================================================ */
 .pbs-maint-presets {
   display: flex;
   flex-wrap: wrap;
@@ -171,16 +155,17 @@
 .pbs-maint-complete-card {
   display: grid;
   gap: 14px;
-  padding: 18px 20px;
-  border-radius: 16px;
+  padding: 22px 24px;
+  border-radius: 20px;
   background: linear-gradient(145deg, #07192b 0%, #103254 100%);
   border: 1.5px solid #d4a94d;
+  box-shadow: 0 12px 32px rgb(0 12 27 / 0.18);
   color: #f4f7fa;
 }
 
 .pbs-maint-complete-card h3 {
   margin: 0;
-  font-size: 16px;
+  font-size: 17px;
   color: #ffffff;
   display: flex;
   align-items: center;
@@ -862,6 +847,12 @@
   font-size: 13px;
 }
 
+@media (max-width: 1020px) {
+  .pbs-maint-settings-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 920px) {
   .pbs-maint-grid {
     grid-template-columns: 1fr;
@@ -891,8 +882,7 @@
   .pbs-maint-hero-card,
   .pbs-maint-hero-card::after,
   .pbs-maint-game-card,
-  .pbs-maint-progress-fill,
-  .pbs-maint-live-dot {
+  .pbs-maint-progress-fill {
     animation: none !important;
   }
 }
