@@ -14,11 +14,46 @@ import { brandedEmail } from './email-layout.js';
 import { publicBranding } from './branding.js';
 
 export type MicrosoftPurpose = 'storage' | 'mail';
-const scopesFor = (purpose: MicrosoftPurpose) => purpose === 'mail' ? ['User.Read', 'Mail.Send'] : ['User.Read', 'Files.ReadWrite'];
+const scopesFor = (purpose: MicrosoftPurpose) => purpose === 'mail'
+  ? ['User.Read', 'Mail.Send', 'offline_access']
+  : ['User.Read', 'Files.ReadWrite', 'offline_access'];
 const connectionTable = (purpose: MicrosoftPurpose) => purpose === 'mail' ? 'microsoft_mail_connections' : 'microsoft_connections';
 const configKey = (purpose: MicrosoftPurpose) => purpose === 'mail' ? 'microsoft_mail' : 'microsoft';
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const encryptionReady = () => /^[a-f0-9]{64}$/i.test(process.env.PBS_INTEGRATION_KEY || '');
+const inflightByDb = new WeakMap<Database, Map<string, Promise<string>>>();
+
+type MsalLikeError = { name?: unknown; errorCode?: unknown; subError?: unknown; errorMessage?: unknown; message?: unknown; statusCode?: unknown; code?: unknown };
+
+function msalMeta(error: unknown) {
+  const info = (error && typeof error === 'object' ? error : {}) as MsalLikeError;
+  return {
+    name: typeof info.name === 'string' ? info.name : '',
+    errorCode: typeof info.errorCode === 'string' ? info.errorCode : typeof info.code === 'string' ? info.code : '',
+    subError: typeof info.subError === 'string' ? info.subError : '',
+    statusCode: typeof info.statusCode === 'number' ? info.statusCode : 0,
+    detail: `${typeof info.errorMessage === 'string' ? info.errorMessage : ''} ${typeof info.message === 'string' ? info.message : ''}`,
+  };
+}
+
+function logMsalFailure(stage: string, purpose: MicrosoftPurpose, error: unknown) {
+  const { name, errorCode, subError, statusCode } = msalMeta(error);
+  console.error(`[microsoft] ${stage} failed`, { purpose, name, errorCode, subError, statusCode });
+}
+
+export function classifyMsalError(error: unknown, purpose: MicrosoftPurpose = 'storage'): RequestError {
+  const { name, errorCode, subError, statusCode, detail } = msalMeta(error);
+  const combined = `${name} ${errorCode} ${subError} ${detail}`;
+  if (/invalid_client|AADSTS7000215|AADSTS7000222/i.test(combined)) {
+    return conflict('Microsoft application client secret is invalid or expired. Update it in OneDrive & email → Configure app, then reconnect.');
+  }
+  if ([429, 500, 502, 503, 504].includes(statusCode) || /network_error|service_unavailable|temporarily_unavailable|timeout|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|fetch failed/i.test(combined)) {
+    return new RequestError(503, 'Microsoft authentication is temporarily unavailable. Retry shortly.');
+  }
+  return conflict(purpose === 'mail'
+    ? 'Microsoft mail consent expired. Reconnect the Microsoft mailing account.'
+    : 'Microsoft consent expired. Reconnect the course owner account.');
+}
 
 export function seal(value: string) {
   if (!encryptionReady()) throw new RequestError(503, 'Configure PBS_INTEGRATION_KEY before connecting Microsoft.');
@@ -36,36 +71,85 @@ export function unseal(value: string) {
   return Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString('utf8');
 }
 
+function safeUnseal(value: string, label: string) {
+  try { return unseal(value); }
+  catch (error) {
+    if (error instanceof RequestError) throw error;
+    throw conflict(`Saved Microsoft ${label} could not be decrypted. Verify PBS_INTEGRATION_KEY or reconnect the Microsoft account.`);
+  }
+}
+
 async function config(db: Database, purpose: MicrosoftPurpose = 'storage') {
   const saved = await setting(db, configKey(purpose));
   return saved ? JSON.parse(saved) as { clientId: string; tenant: string; secret: string } : { clientId: '', tenant: 'common', secret: '' };
 }
 
-async function client(db: Database, adminId?: string, purpose: MicrosoftPurpose = 'storage') {
+async function clientWithCache(db: Database, adminId?: string, purpose: MicrosoftPurpose = 'storage') {
   const cfg = await config(db, purpose);
   if (!cfg.clientId || !cfg.secret) throw conflict('Save Microsoft app settings and connect your account first.');
   const app = new ConfidentialClientApplication({
-    auth: { clientId: cfg.clientId, authority: `https://login.microsoftonline.com/${cfg.tenant}`, clientSecret: unseal(cfg.secret) },
+    auth: { clientId: cfg.clientId, authority: `https://login.microsoftonline.com/${cfg.tenant}`, clientSecret: safeUnseal(cfg.secret, 'application secret') },
     system: { loggerOptions: { piiLoggingEnabled: false, loggerCallback: () => {} } },
   });
+  let sealedCache = '';
   if (adminId) {
     const row = await db.prepare(`SELECT token_cache FROM ${connectionTable(purpose)} WHERE admin_id = ?`).get(adminId);
-    if (!row) throw conflict('Connect the Microsoft account that owns this course folder.');
-    app.getTokenCache().deserialize(unseal(String(row.token_cache)));
+    if (!row) throw conflict(purpose === 'mail' ? 'Connect your Microsoft mailing account first.' : 'Connect the Microsoft account that owns this course folder.');
+    sealedCache = String(row.token_cache);
+    app.getTokenCache().deserialize(safeUnseal(sealedCache, 'token cache'));
   }
-  return app;
+  return { app, sealedCache };
+}
+
+async function client(db: Database, adminId?: string, purpose: MicrosoftPurpose = 'storage') {
+  return (await clientWithCache(db, adminId, purpose)).app;
+}
+
+async function acquireTokenOnce(db: Database, adminId: string, purpose: MicrosoftPurpose) {
+  const { app, sealedCache } = await clientWithCache(db, adminId, purpose);
+  const account = (await app.getTokenCache().getAllAccounts())[0];
+  if (!account) throw conflict('Reconnect your Microsoft account.');
+  const result = await app.acquireTokenSilent({ scopes: scopesFor(purpose), account });
+  if (!result) throw conflict('Reconnect your Microsoft account.');
+  if (!result.fromCache) {
+    await db.prepare(`UPDATE ${connectionTable(purpose)} SET token_cache = ? WHERE admin_id = ? AND token_cache = ?`)
+      .run(seal(app.getTokenCache().serialize()), adminId, sealedCache);
+  }
+  return result.accessToken;
 }
 
 async function accessToken(db: Database, adminId: string, purpose: MicrosoftPurpose = 'storage') {
-  const app = await client(db, adminId, purpose);
-  const account = (await app.getTokenCache().getAllAccounts())[0];
-  if (!account) throw conflict('Reconnect your Microsoft account.');
-  let result;
-  try { result = await app.acquireTokenSilent({ scopes: scopesFor(purpose), account }); }
-  catch { throw conflict('Microsoft consent expired. Reconnect the course owner account.'); }
-  if (!result) throw conflict('Reconnect your Microsoft account.');
-  await db.prepare(`UPDATE ${connectionTable(purpose)} SET token_cache = ? WHERE admin_id = ?`).run(seal(app.getTokenCache().serialize()), adminId);
-  return result.accessToken;
+  let inflight = inflightByDb.get(db);
+  if (!inflight) {
+    inflight = new Map();
+    inflightByDb.set(db, inflight);
+  }
+  const key = `${purpose}:${adminId}`;
+  const active = inflight.get(key);
+  if (active) return active;
+  const work = (async () => {
+    const row = await db.prepare(`SELECT token_cache FROM ${connectionTable(purpose)} WHERE admin_id = ?`).get(adminId);
+    if (!row) throw conflict(purpose === 'mail' ? 'Connect your Microsoft mailing account first.' : 'Connect the Microsoft account that owns this course folder.');
+    const initialCache = String(row.token_cache);
+    try {
+      return await acquireTokenOnce(db, adminId, purpose);
+    } catch (error) {
+      if (error instanceof RequestError) throw error;
+      const latest = await db.prepare(`SELECT token_cache FROM ${connectionTable(purpose)} WHERE admin_id = ?`).get(adminId);
+      if (latest && String(latest.token_cache) !== initialCache) {
+        try { return await acquireTokenOnce(db, adminId, purpose); }
+        catch (retryError) {
+          if (retryError instanceof RequestError) throw retryError;
+          logMsalFailure('acquireTokenSilent(retry)', purpose, retryError);
+          throw classifyMsalError(retryError, purpose);
+        }
+      }
+      logMsalFailure('acquireTokenSilent', purpose, error);
+      throw classifyMsalError(error, purpose);
+    }
+  })().finally(() => { inflight!.delete(key); });
+  inflight.set(key, work);
+  return work;
 }
 
 async function graphToken(token: string, path: string, init: RequestInit = {}) {
@@ -240,7 +324,7 @@ export function mountMicrosoft(app: Express, db: WritableDatabase, hosted: boole
         .run(admin.id, profile.mail || profile.userPrincipalName || result.account.username, profile.displayName || 'Microsoft account', seal(app.getTokenCache().serialize()), now());
       await audit(db, admin.id, 'Microsoft account connected', admin.id, profile.displayName || 'Microsoft account');
       res.redirect(`/?page=integrations&integration=connected&purpose=${row.purpose}`);
-    } catch { res.redirect('/?integration=failed'); }
+    } catch (error) { logMsalFailure('callback', row.purpose, error); res.redirect('/?integration=failed'); }
   }));
 
   app.delete('/api/admin/integrations/microsoft', route(async (req, res) => {
